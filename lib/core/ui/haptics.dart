@@ -15,13 +15,9 @@ bool get _canVibrate => !kIsWeb && defaultTargetPlatform != TargetPlatform.windo
 
 void _tick(Future<void> Function() haptic) {
   if (!_canVibrate) return;
-  try {
-    // Not awaited: the action must not wait on the platform. A failure arrives
-    // later as a failed future, which is dropped here.
-    unawaited(haptic().catchError((Object _) {}));
-  } catch (_) {
-    // A failure thrown at once is dropped too.
-  }
+  // Not awaited: the action must not wait on the platform. The HapticFeedback
+  // calls are async, so a failure arrives later as a failed future, dropped here.
+  unawaited(haptic().catchError((Object _) {}));
 }
 
 /// [action] preceded by a light impact, for a confirming action (Return, Renew,

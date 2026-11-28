@@ -88,6 +88,29 @@ void main() {
     expect(trailing.right, lessThan(action.left), reason: 'trailing sits before the action');
   });
 
+  testWidgets('SectionHeader never lets its title touch the action: 8 dp apart, or the action drops a line', (tester) async {
+    // Measure the two parts with room to spare, then give the header 4 dp less than
+    // they need with an 8 dp gap.
+    Widget header(double width) => app(Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(width: width, child: SectionHeader(title: 'Fines', actionLabel: 'See all', onAction: () {})),
+        ));
+    await tester.pumpWidget(header(600));
+    final titleWidth = tester.getSize(find.text('Fines')).width;
+    final actionWidth = tester.getSize(find.byType(TextButton)).width;
+
+    await tester.pumpWidget(header(titleWidth + actionWidth + 4));
+    final title = tester.getRect(find.text('Fines'));
+    final action = tester.getRect(find.byType(TextButton));
+    final sameLine = action.top < title.bottom;
+    if (sameLine) {
+      expect(action.left - title.right, greaterThanOrEqualTo(Space.s8));
+    } else {
+      expect(action.left, title.left, reason: 'a dropped action starts the next line');
+    }
+    expect(sameLine, isFalse, reason: '4 dp is less than the 8 dp gap, so the action drops');
+  });
+
   testWidgets('SectionHeader with a trailing and an action does not overflow at 320 dp and 2.0 text', (tester) async {
     useWindow(tester, 320);
     var taps = 0;

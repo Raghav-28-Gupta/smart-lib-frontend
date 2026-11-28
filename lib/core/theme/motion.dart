@@ -41,6 +41,9 @@ abstract final class Motion {
 class SmartLibPageTransitionsBuilder extends PageTransitionsBuilder {
   const SmartLibPageTransitionsBuilder();
 
+  // The durations need no reduce-motion branch (buildTransitions has its own):
+  // under the platform's flag every AnimationController runs at 5% of its
+  // duration, so a route takes 17.5 ms.
   @override
   Duration get transitionDuration => Motion.long;
 

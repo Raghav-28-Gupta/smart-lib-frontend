@@ -18,6 +18,7 @@ import 'package:smartlib_frontend/models/reservation.dart';
 import 'package:smartlib_frontend/models/return_report.dart';
 import 'package:smartlib_frontend/widgets/book_cover.dart';
 import 'package:smartlib_frontend/widgets/kit.dart';
+import 'package:smartlib_frontend/widgets/loading_skeleton.dart';
 import '../../support/mock_overrides.dart';
 
 /// The demo student's loans without b1, so b1 can be requested.
@@ -122,6 +123,17 @@ class _HeldCopyBookRepository extends MockBookRepository {
   Future<Book?> getById(String id) async => const Book(
       id: 'b9', title: 'The Midnight Library', author: 'Matt Haig', genre: 'Fiction', description: 'd',
       totalCopies: 2, availableCopies: 1, heldCopies: 1, waitlistCount: 0);
+}
+
+/// The mock catalog, with every book held back until [release], so the page stays loading.
+class _HeldBookRepository extends MockBookRepository {
+  final release = Completer<void>();
+
+  @override
+  Future<Book?> getById(String id) async {
+    await release.future;
+    return super.getById(id);
+  }
 }
 
 void main() {
@@ -537,6 +549,21 @@ void main() {
       // Centred in the window, with the header starting at the column's left edge.
       expect(tester.getCenter(availabilityCard).dx, 600);
       expect(tester.getTopLeft(find.byType(BookCover)).dx, 240);
+    });
+
+    testWidgets('at 1200 px the loading placeholder takes the loaded page\'s width and corner, so nothing jumps', (tester) async {
+      useWindow(tester, 1200);
+      final books = _HeldBookRepository();
+      await tester.pumpWidget(detail('b1', books: books));
+      await tester.pump();
+
+      final skeleton = find.byType(LoadingSkeleton);
+      expect(tester.getSize(skeleton).width, 720);
+      final placeholderCorner = tester.getTopLeft(skeleton);
+
+      books.release.complete();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byType(BookCover)), placeholderCorner);
     });
 
     testWidgets('below 840 px book details fills the width inside its gutter', (tester) async {

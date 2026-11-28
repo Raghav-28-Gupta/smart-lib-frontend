@@ -53,9 +53,7 @@ class RecommendationsScreen extends ConsumerWidget {
                 Text(data.note, style: text.bodyMedium!.copyWith(color: scheme.onSurfaceVariant)),
                 for (final section in data.sections) ...[
                   const SizedBox(height: Space.s24),
-                  SectionHeader(title: section.title),
-                  Text(section.caption, style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant)),
-                  const SizedBox(height: Space.s12),
+                  SectionHeader(title: section.title, caption: section.caption),
                   // Shrink-wrapped and not scrollable itself: the page scrolls.
                   GridView.count(
                     crossAxisCount: columns,

@@ -565,6 +565,43 @@ void main() {
     expect(find.text('No rooms free on this date'), findsOneWidget);
   });
 
+  testWidgets('a taken room time looks like a taken desk: a surfaceContainerHigh fill, muted text, no border', (tester) async {
+    await tester.pumpWidget(ProviderScope(overrides: mockRepositoryOverrides(), child: MaterialApp(
+      theme: buildSmartLibTheme(), home: const BookingFlowScreen(),
+    )));
+    await tester.pumpAndSettle();
+    await _showRooms(tester);
+
+    // Group Room 202 is taken all day today, so its times are plain chips.
+    final room = find.ancestor(of: find.text('Group Room 202 · 6 seats'), matching: find.byType(Card));
+    final taken = tester.widgetList<Chip>(find.descendant(of: room, matching: find.byType(Chip))).toList();
+    expect(taken, isNotEmpty);
+    final scheme = buildSmartLibTheme().colorScheme;
+    for (final chip in taken) {
+      expect(chip.backgroundColor, scheme.surfaceContainerHigh);
+      expect(chip.labelStyle?.color, scheme.onSurfaceVariant);
+      expect(chip.side, BorderSide.none);
+    }
+  });
+
+  testWidgets('a screen reader hears a taken room time as taken, as it does a taken desk', (tester) async {
+    final handle = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(ProviderScope(overrides: mockRepositoryOverrides(), child: MaterialApp(
+        theme: buildSmartLibTheme(), home: const BookingFlowScreen(),
+      )));
+      await tester.pumpAndSettle();
+      await _showRooms(tester);
+
+      final room = find.ancestor(of: find.text('Group Room 202 · 6 seats'), matching: find.byType(Card));
+      final taken = find.descendant(of: room, matching: find.byType(Chip)).first;
+      final slot = (tester.widget<Chip>(taken).label as Text).data!;
+      expect(tester.getSemantics(taken), isSemantics(label: '$slot, taken'));
+    } finally {
+      handle.dispose();
+    }
+  });
+
   testWidgets('booking a room sends a request, and says how long the slot is held', (tester) async {
     await tester.pumpWidget(ProviderScope(overrides: mockRepositoryOverrides(), child: MaterialApp(
       theme: buildSmartLibTheme(), home: const BookingFlowScreen(),

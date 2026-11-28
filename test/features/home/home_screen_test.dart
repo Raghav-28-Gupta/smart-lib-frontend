@@ -11,6 +11,7 @@ import 'package:smartlib_frontend/features/home/home_screen.dart';
 import 'package:smartlib_frontend/models/app_user.dart';
 import 'package:smartlib_frontend/models/resource_booking.dart';
 import 'package:smartlib_frontend/widgets/book_cover.dart';
+import 'package:smartlib_frontend/widgets/kit.dart';
 import 'package:smartlib_frontend/widgets/pressable.dart';
 import '../../support/mock_overrides.dart';
 
@@ -178,6 +179,28 @@ void main() {
     expect(cover(104, 140), findsWidgets);
     expect(tester.getSize(cover(104, 140).first), const Size(104, 140));
     expect(find.ancestor(of: cover(104, 140).first, matching: find.byType(FadeInOnce)), findsOneWidget);
+  });
+
+  testWidgets('the recommendations caption sits with its heading: 4 dp under it, and nearer to it than to the covers',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2000);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_homeApp(_router()));
+    await tester.pumpAndSettle();
+
+    final header = find.ancestor(of: find.text('Recommended for you'), matching: find.byType(SectionHeader));
+    final caption = find.descendant(of: header, matching: find.byWidgetPredicate((w) => w is Text && w.data != 'Recommended for you' && w.data != 'See all'));
+    expect(caption, findsOneWidget, reason: 'the caption is part of the heading');
+    final title = tester.getRect(find.text('Recommended for you'));
+    final captionRect = tester.getRect(caption);
+    final covers = tester.getRect(find.byWidgetPredicate((x) => x is BookCover && x.width == 104).first);
+    expect(captionRect.top - title.bottom, 4);
+    // At least the header's 12; a little more here, where the 48 dp See all button
+    // sets the row's height and the title block is centred against it.
+    expect(covers.top - captionRect.bottom, greaterThanOrEqualTo(12));
+    // Lined up with the title text, not with the icon before it.
+    expect(captionRect.left, title.left);
   });
 
   testWidgets('Home at 360 px wide with 2.0 text renders without overflow', (tester) async {

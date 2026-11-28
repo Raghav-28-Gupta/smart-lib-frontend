@@ -142,8 +142,11 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
       child: Scaffold(
         appBar: AppBar(),
         body: bookAsync.when(
-          loading: () => ContentWidth(
-            child: Padding(padding: EdgeInsets.all(gutter), child: const LoadingSkeleton(height: 210, borderRadius: Radii.lg)),
+          // The same gutter and column as the loaded page, so the content lands where
+          // the placeholder was.
+          loading: () => Padding(
+            padding: EdgeInsets.fromLTRB(gutter, Space.s12, gutter, Space.s24),
+            child: const ContentWidth(child: LoadingSkeleton(height: 210, borderRadius: Radii.lg)),
           ),
           error: (e, st) => ErrorState(title: "Couldn't load this book", onRetry: () => ref.invalidate(bookByIdProvider(widget.bookId))),
           data: (book) {

@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
+import 'package:smartlib_frontend/features/bookings/seat_map_view.dart';
 import 'package:smartlib_frontend/features/bookings/seat_picker.dart';
 import 'package:smartlib_frontend/models/resource.dart';
 
@@ -93,6 +94,18 @@ void main() {
       expect(_labelPadding(tester, 'Pick a time'), const EdgeInsets.fromLTRB(16, 20, 16, 8));
       expect(_labelPadding(tester, 'Pick a desk'), const EdgeInsets.fromLTRB(16, 20, 16, 8));
       expect(_labelPadding(tester, 'Not on the map yet'), const EdgeInsets.fromLTRB(16, 20, 16, 8));
+    });
+
+    testWidgets('the legend keeps to the spacing scale: 4 from a swatch to its label, 16 between items, 8 between rows', (tester) async {
+      await _pumpPicker(tester, [_placed]);
+      Rect swatchOf(String label) => tester.getRect(find.descendant(
+            of: find.ancestor(of: find.text(label), matching: find.byType(Row)).first,
+            matching: find.byType(DeskFace),
+          ));
+      expect(tester.getRect(find.text('Your pick')).left - swatchOf('Your pick').right, 4);
+      expect(swatchOf('Taken').left - tester.getRect(find.text('Free')).right, 16);
+      // Rows only form when the legend wraps, so the run gap is read from the Wrap.
+      expect(tester.widget<Wrap>(find.ancestor(of: find.text('Your pick'), matching: find.byType(Wrap)).first).runSpacing, 8);
     });
 
     testWidgets('a label is titleSmall in onSurfaceVariant', (tester) async {

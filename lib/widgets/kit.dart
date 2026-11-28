@@ -11,12 +11,15 @@ import '../core/ui/breakpoints.dart';
 
 /// A section's heading: [title] in `titleSmall`, an optional [leading] widget
 /// before it, and at the end a free [trailing] widget (for example
-/// "Outstanding: ₹30") and an optional text-button action. It leaves 12 dp below
-/// it, the step between a heading and its content.
+/// "Outstanding: ₹30") and an optional text-button action. An optional
+/// [caption] sits 4 dp under the title, in `labelSmall` on `onSurfaceVariant`, so
+/// it reads as part of the heading. It leaves 12 dp below it, the step between a
+/// heading and its content.
 class SectionHeader extends StatelessWidget {
   const SectionHeader({
     super.key,
     required this.title,
+    this.caption,
     this.leading,
     this.actionLabel,
     this.onAction,
@@ -24,6 +27,7 @@ class SectionHeader extends StatelessWidget {
   });
 
   final String title;
+  final String? caption;
   final Widget? leading;
 
   /// The action's text. Without it there is no action button.
@@ -33,22 +37,38 @@ class SectionHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final heading = Semantics(
+    final theme = Theme.of(context);
+    final title = Semantics(
       header: true,
-      child: Text(title, style: Theme.of(context).textTheme.titleSmall),
+      child: Text(this.title, style: theme.textTheme.titleSmall),
     );
+    // The caption belongs to the title, so it sits in the title's block: 4 dp under
+    // it and lined up with it, however tall the action beside it is.
+    final heading = caption == null
+        ? title
+        : Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            title,
+            const SizedBox(height: Space.s4),
+            Text(caption!, style: theme.textTheme.labelSmall!.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          ]);
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.s12),
-      // A Wrap, not a Row, so a large text size cannot overflow it: on one line
-      // the heading is at the start and the end group (trailing, action) at the
-      // end; when they do not fit side by side, the end group drops to the next
-      // line, and its own items do the same. Every part is given at most the
-      // header's width, so a long text wraps inside it.
-      child: SizedBox(
+      child: _headingRow(heading),
+    );
+  }
+
+  // A Wrap, not a Row, so a large text size cannot overflow it: on one line the
+  // heading is at the start and the end group (trailing, action) at the end; when
+  // they do not fit side by side, the end group drops to the next line, and its
+  // own items do the same. Every part is given at most the header's width, so a
+  // long text wraps inside it.
+  Widget _headingRow(Widget heading) => SizedBox(
         width: double.infinity,
         child: Wrap(
           alignment: WrapAlignment.spaceBetween,
           crossAxisAlignment: WrapCrossAlignment.center,
+          // At least 8 between the heading and the end group on one line.
+          spacing: Space.s8,
           runSpacing: Space.s4,
           children: [
             if (leading == null)
@@ -71,9 +91,7 @@ class SectionHeader extends StatelessWidget {
               ),
           ],
         ),
-      ),
-    );
-  }
+      );
 }
 
 /// The tint a [StatusBadge] takes.

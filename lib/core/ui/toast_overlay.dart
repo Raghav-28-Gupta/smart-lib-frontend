@@ -29,6 +29,20 @@ const _barHeight = 72.0;
 class _ToastHostState extends ConsumerState<ToastHost> {
   Timer? _timer;
 
+  // The 2.4 s start when the message does, not on every build: a resize or a
+  // theme change rebuilds the toast and must not keep it up longer.
+  @override
+  void initState() {
+    super.initState();
+    ref.listenManual<String?>(uiControllerProvider.select((s) => s.toast), (_, toast) {
+      _timer?.cancel();
+      if (toast == null) return;
+      _timer = Timer(const Duration(milliseconds: 2400), () {
+        if (mounted) ref.read(uiControllerProvider.notifier).clearToast();
+      });
+    }, fireImmediately: true);
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -38,20 +52,13 @@ class _ToastHostState extends ConsumerState<ToastHost> {
   @override
   Widget build(BuildContext context) {
     final toast = ref.watch(uiControllerProvider.select((s) => s.toast));
-    if (toast != null) {
-      _timer?.cancel();
-      _timer = Timer(const Duration(milliseconds: 2400), () {
-        if (mounted) ref.read(uiControllerProvider.notifier).clearToast();
-      });
-    }
     if (toast == null) return const SizedBox.shrink();
 
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final radius = BorderRadius.circular(Radii.md);
-    // Keyed on the message, so a new message arrives afresh while the same one
-    // repeated (its timer restarting) does not flash. It has no action, so taps go
-    // through it: at a large text size a sheet's button can sit where it shows.
+    // Keyed on the message, so a new message arrives afresh. It has no action, so
+    // taps go through it: at a large text size a sheet's button can sit where it shows.
     final card = IgnorePointer(
       child: TweenAnimationBuilder<double>(
         key: ValueKey(toast),

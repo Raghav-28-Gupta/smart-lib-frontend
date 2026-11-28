@@ -120,10 +120,18 @@ class BookingFlowScreen extends ConsumerWidget {
                       Wrap(spacing: Space.s8, runSpacing: Space.s8, children: [
                         for (final slot in kTimeSlots)
                           if (r.takenSlotsToday.contains(slot) || slotHasPassed(flow.dateIndex, slot, now: now))
-                            Chip(
-                              label: Text(slot),
-                              backgroundColor: scheme.surfaceContainer,
-                              labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                            // Taken looks as a taken desk does: filled, muted, no border.
+                            // And it says so, as a taken desk does ("Desk 14, taken").
+                            Semantics(
+                              container: true,
+                              label: '$slot, taken',
+                              excludeSemantics: true,
+                              child: Chip(
+                                label: Text(slot),
+                                backgroundColor: scheme.surfaceContainerHigh,
+                                side: BorderSide.none,
+                                labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                              ),
                             )
                           else
                             ChoiceChip(

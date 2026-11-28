@@ -8,7 +8,14 @@ class ReliabilityRing extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, constraints) {
+        // Never wider than the room it gets, so a narrow card shrinks it to a
+        // smaller circle instead of squeezing it into an oval.
+        final side = math.min(size, constraints.maxWidth);
+        return _ring(context, side);
+      });
+
+  Widget _ring(BuildContext context, double size) {
     final scheme = Theme.of(context).colorScheme;
     return SizedBox(
       width: size, height: size,

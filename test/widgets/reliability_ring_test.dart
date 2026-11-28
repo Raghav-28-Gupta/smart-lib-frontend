@@ -29,6 +29,28 @@ void main() {
     }
   });
 
+  testWidgets('a ring wider than the room it gets shrinks to a circle that fits, not an oval', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      theme: buildSmartLibTheme(),
+      home: const Scaffold(
+        body: Center(
+          child: SizedBox(
+            width: 200,
+            child: Center(child: ReliabilityRing(fraction: 0.8, centerLabel: '80%', size: 240)),
+          ),
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final painted = find.descendant(
+      of: find.byType(ReliabilityRing),
+      matching: find.byWidgetPredicate((w) => w is CustomPaint && w.painter is ReliabilityRingPainter),
+    );
+    expect(tester.getSize(find.byType(ReliabilityRing)), const Size(200, 200));
+    expect(tester.getSize(painted), const Size(200, 200));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('the ring repaints when only its colours change (the theme switch)', (tester) async {
     final light = await pumpRing(tester, Brightness.light);
     final dark = await pumpRing(tester, Brightness.dark);

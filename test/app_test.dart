@@ -50,6 +50,49 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('a toast still clears 2.4 s after it appeared when the window changes meanwhile', (tester) async {
+    final container = await _pumpApp(tester);
+    container.read(uiControllerProvider.notifier).showToast('Saved.');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2000));
+
+    // A resize rebuilds the toast; that must not start its 2.4 s again.
+    tester.view.physicalSize = const Size(790, 600);
+    await tester.pump();
+    expect(find.text('Saved.'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Saved.'), findsNothing);
+  });
+
+  testWidgets('a toast set before the app is on screen still clears after 2.4 s', (tester) async {
+    final container = ProviderContainer(overrides: mockRepositoryOverrides());
+    addTearDown(container.dispose);
+    container.read(uiControllerProvider.notifier).showToast('Early.');
+    await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const SmartLibApp()));
+    await tester.pump();
+    expect(find.text('Early.'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 2450));
+    expect(find.text('Early.'), findsNothing);
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a new message replacing a toast gets its own full 2.4 s', (tester) async {
+    final container = await _pumpApp(tester);
+    final ui = container.read(uiControllerProvider.notifier);
+    ui.showToast('First.');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 2000));
+    ui.showToast('Second.');
+    await tester.pump();
+
+    // 4.0 s after the first: its timer must not have cleared the second.
+    await tester.pump(const Duration(milliseconds: 2000));
+    expect(find.text('Second.'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('Second.'), findsNothing);
+  });
+
   testWidgets('toasts show on screens outside the tab shell', (tester) async {
     // The book detail and booking flow screens are pushed over the shell, so
     // a toast host inside the shell would sit underneath them. The login

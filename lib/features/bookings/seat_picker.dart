@@ -282,12 +282,12 @@ class _Legend extends StatelessWidget {
     final style = Theme.of(context).textTheme.bodySmall;
     Widget item(DeskState state, String label) => Row(mainAxisSize: MainAxisSize.min, children: [
           ExcludeSemantics(child: DeskFace(state: state, size: 14)),
-          const SizedBox(width: 5),
+          const SizedBox(width: Space.s4),
           Text(label, style: style),
         ]);
     return Padding(
       padding: _kSideGutter,
-      child: Wrap(alignment: WrapAlignment.center, spacing: Space.s16, runSpacing: 6, children: [
+      child: Wrap(alignment: WrapAlignment.center, spacing: Space.s16, runSpacing: Space.s8, children: [
         item(DeskState.free, 'Free'),
         item(DeskState.taken, 'Taken'),
         item(DeskState.selected, 'Your pick'),

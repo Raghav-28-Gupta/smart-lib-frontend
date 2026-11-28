@@ -134,13 +134,12 @@ class HomeScreen extends ConsumerWidget {
             const SizedBox(height: Space.s24),
             SectionHeader(
               title: 'Recommended for you',
+              caption: recs?.sections.first.caption,
               leading: const Icon(Icons.auto_awesome, size: 16),
               actionLabel: 'See all',
               onAction: () => context.push('/recommendations'),
             ),
             if (recs != null) ...[
-              Text(recs.sections.first.caption, style: text.labelSmall!.copyWith(color: scheme.onSurfaceVariant)),
-              const SizedBox(height: Space.s8),
               // A scrolling row of at most four covers, not a fixed-height list: a title
               // that wraps at a large text size makes the row taller instead of overflowing.
               FadeInOnce(

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:smartlib_frontend/core/theme/dimens.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
 import 'package:smartlib_frontend/features/catalog/book_repository.dart';
 import 'package:smartlib_frontend/features/recommendations/recommendation_repository.dart';
@@ -92,6 +93,18 @@ void main() {
       // A tile is 0.62 wide for every 1 high.
       final tile = tester.getSize(find.byType(Pressable).first);
       expect(tile.width / tile.height, closeTo(0.62, 0.005));
+    });
+
+    testWidgets('a caption sits with its title: 4 dp under it, 12 dp above the grid', (tester) async {
+      _size(tester, 360, 900);
+      await tester.pumpWidget(_app());
+      await tester.pumpAndSettle();
+
+      final title = tester.getRect(find.text('Trending in the library'));
+      final caption = tester.getRect(find.text('Most borrowed this month'));
+      final grid = tester.getRect(find.byType(GridView).first);
+      expect(caption.top - title.bottom, Space.s4);
+      expect(grid.top - caption.bottom, Space.s12);
     });
 
     testWidgets('at 1200 px the page is a centred column of at most 720 dp', (tester) async {
