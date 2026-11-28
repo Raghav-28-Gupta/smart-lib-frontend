@@ -30,6 +30,27 @@ void main() {
     expect(retried, true);
   });
 
+  testWidgets("ErrorState's Retry is still an OutlinedButton, drawn tonal: primaryContainer with no outline", (tester) async {
+    for (final brightness in [Brightness.light, Brightness.dark]) {
+      await tester.pumpWidget(const SizedBox()); // a fresh tree, so the theme does not animate
+      await tester.pumpWidget(MaterialApp(
+        theme: buildSmartLibTheme(brightness),
+        home: Scaffold(body: ErrorState(title: "Couldn't load your dashboard", onRetry: () {})),
+      ));
+      await tester.pumpAndSettle();
+
+      final retry = find.widgetWithText(OutlinedButton, 'Retry');
+      expect(retry, findsOneWidget, reason: '$brightness: the button keeps its type');
+      final scheme = Theme.of(tester.element(retry)).colorScheme;
+      // What the button really draws, its own style merged over the theme's.
+      final surface = tester.widget<Material>(find.descendant(of: retry, matching: find.byType(Material)).first);
+      expect(surface.color, scheme.primaryContainer, reason: '$brightness fill');
+      expect((surface.shape! as OutlinedBorder).side, BorderSide.none, reason: '$brightness: no outline');
+      final label = tester.widget<RichText>(find.descendant(of: retry, matching: find.byType(RichText))).text.style!;
+      expect(label.color, scheme.onPrimaryContainer, reason: '$brightness label');
+    }
+  });
+
   testWidgets('BookCover shows the initial letter on the palette color', (tester) async {
     const book = Book(
       id: 'b1', title: 'Clean Code', author: 'Robert C. Martin', genre: 'Software Eng.',

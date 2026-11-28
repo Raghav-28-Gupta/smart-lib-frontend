@@ -4,17 +4,26 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/api_exception.dart';
 import '../../core/clock.dart';
+import '../../core/theme/dimens.dart';
 import '../../core/time_format.dart';
+import '../../core/ui/action_panel.dart';
+import '../../core/ui/breakpoints.dart';
+import '../../core/ui/haptics.dart';
 import '../../core/ui/ui_controller.dart';
 import '../../models/resource_booking.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/growing_body.dart';
+import '../../widgets/kit.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/note_field.dart';
 import '../../widgets/pending_refresh.dart';
 import '../notices/notices_controller.dart';
 import '../notices/notices_section.dart';
 import 'bookings_controller.dart';
+
+/// The step between a card's lines of text and its row of buttons.
+const _kActionGap = SizedBox(height: Space.s8);
 
 class BookingsScreen extends ConsumerStatefulWidget {
   const BookingsScreen({super.key});
@@ -148,38 +157,49 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
         child: const Text('Cancel'),
       ));
 
+  /// A status sentence that says something went wrong (a refusal, a cancel by the library),
+  /// in the error colour. Still a plain [Text]: the sentence is the status.
+  Widget _problemLine(String text) {
+    final theme = Theme.of(context);
+    return Text(text, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error));
+  }
+
   List<Widget> _statusLines(ResourceBooking b) => switch (b.status) {
         BookingStatus.requested => [
             Text('Waiting for a librarian · held until '
                 '${dayTimeLabel(b.expiresAt ?? b.startTime.add(kCheckInGracePeriod), now: ref.read(clockProvider)())}'),
+            _kActionGap,
             Row(children: [_cancelButton(b)]),
           ],
         BookingStatus.declined => [
-            Text(b.declineReason == null ? 'Declined by the library' : 'Declined — ${b.declineReason}'),
+            _problemLine(b.declineReason == null ? 'Declined by the library' : 'Declined — ${b.declineReason}'),
           ],
         BookingStatus.expired => [const Text('Expired — no librarian approved it in time')],
         // Nothing to act on: no Check In, and no Cancel for a booking that is already cancelled.
         BookingStatus.cancelledByLibrary => [
-            Text(b.cancelReason == null ? 'Cancelled by the library' : 'Cancelled by the library — ${b.cancelReason}'),
+            _problemLine(b.cancelReason == null ? 'Cancelled by the library' : 'Cancelled by the library — ${b.cancelReason}'),
           ],
         BookingStatus.upcomingFar => [
             // Matches the server: check-in opens AT the start time, for
             // kCheckInGracePeriod -- not before it.
             Text('Starts ${_startsIn(b.startTime)} · check-in opens at the start time'),
+            _kActionGap,
             Row(children: [
               const Expanded(child: OutlinedButton(onPressed: null, child: Text('Check In'))),
-              const SizedBox(width: 8),
+              const SizedBox(width: Space.s8),
               _cancelButton(b),
             ]),
           ],
         BookingStatus.inWindow => [
             Text('Check in within ${_graceLabel(b.graceRemainingSeconds)}'),
+            _kActionGap,
             Row(children: [
               Expanded(child: FilledButton(
-                onPressed: () => ref.read(uiControllerProvider.notifier).attempt(() => ref.read(bookingsControllerProvider.notifier).checkIn(b.id)),
+                onPressed: confirmHaptic(
+                    () => ref.read(uiControllerProvider.notifier).attempt(() => ref.read(bookingsControllerProvider.notifier).checkIn(b.id))),
                 child: const Text('Check In'),
               )),
-              const SizedBox(width: 8),
+              const SizedBox(width: Space.s8),
               _cancelButton(b),
             ]),
           ],
@@ -204,8 +224,10 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
           TextButton(onPressed: () => context.push('/booking/new'), child: const Text('New')),
         ]),
         body: bookings.when(
-          loading: () => ListView(padding: const EdgeInsets.all(20), children: const [
-            LoadingSkeleton(height: 90), SizedBox(height: 10), LoadingSkeleton(height: 90),
+          loading: () => ListView(padding: EdgeInsets.all(pageGutter(context)), children: const [
+            LoadingSkeleton(height: 90, borderRadius: Radii.lg),
+            SizedBox(height: Space.cardGap),
+            LoadingSkeleton(height: 90, borderRadius: Radii.lg),
           ]),
           error: (e, st) => ErrorState(title: "Couldn't load your bookings", onRetry: () => ref.invalidate(bookingsControllerProvider)),
           data: (items) {
@@ -217,26 +239,56 @@ class _BookingsScreenState extends ConsumerState<BookingsScreen> {
               );
             }
             return ListView.builder(
-              padding: const EdgeInsets.all(16),
+              padding: EdgeInsets.all(pageGutter(context)),
               itemCount: items.length + 1,
               itemBuilder: (context, i) {
                 // The library's notices about a booking, above the first one. Absent when
                 // there are none, while they load and when they fail to load.
                 if (i == 0) return const NoticesSection(kinds: bookingNoticeKinds);
-                final b = items[i - 1];
-                return Card(child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(b.resourceName, style: Theme.of(context).textTheme.titleSmall),
-                    Text(b.timeSlot),
-                    if (b.movedFrom != null) Text('Moved from ${b.movedFrom} by the library'),
-                    ..._statusLines(b),
-                    _reportLine(b),
-                  ]),
-                ));
+                return _bookingCard(context, items[i - 1]);
               },
             );
           },
+        ),
+      ),
+    );
+  }
+
+  /// One booking: an icon tile for what is booked, its name and time, then what the booking
+  /// says and what the student can do. Keyed by the booking, so when one card goes the
+  /// next is built afresh (the lazy list does not move elements between positions) instead
+  /// of taking over the removed card's body and animating its resize. The body grows and
+  /// shrinks as a line arrives or goes (a librarian's answer, a check-in).
+  Widget _bookingCard(BuildContext context, ResourceBooking b) {
+    final theme = Theme.of(context);
+    final textTheme = theme.textTheme;
+    return Card(
+      key: ValueKey(b.id),
+      margin: const EdgeInsets.only(bottom: Space.cardGap),
+      child: GrowingBody(
+        child: Padding(
+          padding: const EdgeInsets.all(Space.s16),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              IconTile(icon: b.type == ResourceType.room ? Icons.meeting_room_outlined : Icons.event_seat_outlined),
+              const SizedBox(width: Space.s12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(b.resourceName, style: textTheme.titleMedium),
+                  Text(b.timeSlot, style: textTheme.bodySmall),
+                  // An outcome the student did not cause, so body text, not grey metadata.
+                  if (b.movedFrom != null)
+                    Text(
+                      'Moved from ${b.movedFrom} by the library',
+                      style: textTheme.bodyMedium!.copyWith(color: theme.colorScheme.onSurface),
+                    ),
+                ]),
+              ),
+            ]),
+            const SizedBox(height: Space.s8),
+            ..._statusLines(b),
+            _reportLine(b),
+          ]),
         ),
       ),
     );
@@ -250,10 +302,10 @@ String _categoryLabel(ResourceReportCategory category) => switch (category) {
     };
 
 Future<void> _askToReport(BuildContext context, ResourceBooking booking) =>
-    showDialog<void>(context: context, builder: (_) => _ReportDialog(booking: booking));
+    showActionPanel<void>(context: context, builder: (_) => _ReportDialog(booking: booking));
 
 Future<void> _askToDispute(BuildContext context, String bookingId) =>
-    showDialog<void>(context: context, builder: (_) => _NoShowDisputeDialog(bookingId: bookingId));
+    showActionPanel<void>(context: context, builder: (_) => _NoShowDisputeDialog(bookingId: bookingId));
 
 /// "Report a problem" with a seat or room: what is wrong (none is chosen for the
 /// student) and a note, which Other requires. Send is off until a category is chosen,
@@ -316,9 +368,8 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
   @override
   Widget build(BuildContext context) {
     final category = _category;
-    return AlertDialog(
+    return ActionPanel(
       title: const Text('Report a problem'),
-      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -351,7 +402,7 @@ class _ReportDialogState extends ConsumerState<_ReportDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: _valid ? _send : null, child: const Text('Send')),
+        FilledButton(onPressed: confirmHaptic(_valid ? _send : null), child: const Text('Send')),
       ],
     );
   }
@@ -408,9 +459,8 @@ class _NoShowDisputeDialogState extends ConsumerState<_NoShowDisputeDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
+    return ActionPanel(
       title: const Text('Dispute this no-show'),
-      scrollable: true,
       content: NoteField(
         controller: _reason,
         label: 'Why do you think this no-show is wrong?',
@@ -422,7 +472,7 @@ class _NoShowDisputeDialogState extends ConsumerState<_NoShowDisputeDialog> {
       ),
       actions: [
         TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Cancel')),
-        FilledButton(onPressed: _canSend ? _send : null, child: const Text('Send')),
+        FilledButton(onPressed: confirmHaptic(_canSend ? _send : null), child: const Text('Send')),
       ],
     );
   }

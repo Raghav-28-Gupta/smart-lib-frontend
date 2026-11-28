@@ -7,6 +7,8 @@
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../../core/theme/dimens.dart';
+import '../../core/ui/haptics.dart';
 import '../../models/resource.dart';
 import '../../widgets/empty_state.dart';
 import 'seat_map.dart';
@@ -25,6 +27,9 @@ String? shownSlot(List<Resource> seats, int dateIndex, String? chosen, {required
 
 /// The widest the Seats tab grows; on a wide window it is centred.
 const kSeatPickerMaxWidth = 600.0;
+
+/// The side padding of every row under a heading, the same 16 dp as the headings.
+const _kSideGutter = EdgeInsets.symmetric(horizontal: Space.s16);
 
 class SeatPicker extends StatelessWidget {
   const SeatPicker({
@@ -105,21 +110,21 @@ class SeatPicker extends StatelessWidget {
       const _SectionLabel('Pick a desk'),
       if (zone != null) ...[
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
+          padding: _kSideGutter,
+          child: Wrap(spacing: Space.s8, runSpacing: Space.s8, children: [
             for (final z in zones)
               ChoiceChip(
                 key: Key('zoneChip-${z.name}'),
                 showCheckmark: false,
                 label: Text('${z.name} · ${freeCount(z.desks.values, slot)} free'),
                 selected: z.name == zone.name,
-                onSelected: (_) => onChooseZone(z.name),
+                onSelected: selectionHapticValue((_) => onChooseZone(z.name)),
               ),
           ]),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: Space.s12),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: _kSideGutter,
           child: SeatMapView(
             key: ValueKey(zone.name),
             zone: zone,
@@ -132,10 +137,12 @@ class SeatPicker extends StatelessWidget {
         _Legend(withOffline: zone.desks.values.any((s) => s.status == ResourceStatus.offline)),
       ],
       if (unplaced.isNotEmpty) ...[
-        const _SectionLabel('Not on the map yet'),
+        // With no zone shown it directly follows "Pick a desk": two headings in a row, so the
+        // step between them is the small one.
+        _SectionLabel('Not on the map yet', afterLabel: zone == null),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Wrap(spacing: 8, runSpacing: 8, children: [
+          padding: _kSideGutter,
+          child: Wrap(spacing: Space.s8, runSpacing: Space.s8, children: [
             for (final s in unplaced) _unplacedChip(s, slot, picked: s.id == pickedId),
           ]),
         ),
@@ -152,24 +159,28 @@ class SeatPicker extends StatelessWidget {
       showCheckmark: false,
       label: Text(taken ? '${seat.name} · taken' : seat.name),
       selected: picked && !taken,
-      onSelected: taken ? null : (_) => onPickSeat(seat, slot),
+      onSelected: taken ? null : selectionHapticValue((_) => onPickSeat(seat, slot)),
     );
   }
 }
 
+/// A heading of the picker: `titleSmall` in `onSurfaceVariant`, 20 dp above and 8 below.
+/// A heading that directly follows another one ([afterLabel]) takes only 4 dp above,
+/// so the two stacked headings are 12 dp apart (8 + 4), not 28 (8 + 20).
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel(this.text);
+  const _SectionLabel(this.text, {this.afterLabel = false});
 
   final String text;
+  final bool afterLabel;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+      padding: EdgeInsets.fromLTRB(Space.s16, afterLabel ? Space.s4 : Space.s20, Space.s16, Space.s8),
       child: Text(
         text,
-        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurface.withValues(alpha: 0.7)),
+        style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
       ),
     );
   }
@@ -226,13 +237,9 @@ class _TimeStripState extends State<_TimeStrip> {
     return SingleChildScrollView(
       controller: _scroll,
       scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Row(children: [
-        for (final slot in kTimeSlots)
-          KeyedSubtree(
-            key: _chipKeys[slot],
-            child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: _chip(slot)),
-          ),
+      padding: _kSideGutter,
+      child: Row(spacing: Space.s8, children: [
+        for (final slot in kTimeSlots) KeyedSubtree(key: _chipKeys[slot], child: _chip(slot)),
       ]),
     );
   }
@@ -258,7 +265,7 @@ class _TimeStripState extends State<_TimeStrip> {
         Text(count, style: const TextStyle(fontSize: 10)),
       ]),
       selected: slot == widget.selected,
-      onSelected: state == SlotState.open ? (_) => widget.onChoose(slot) : null,
+      onSelected: state == SlotState.open ? selectionHapticValue((_) => widget.onChoose(slot)) : null,
     );
   }
 }
@@ -279,8 +286,8 @@ class _Legend extends StatelessWidget {
           Text(label, style: style),
         ]);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      child: Wrap(alignment: WrapAlignment.center, spacing: 16, runSpacing: 6, children: [
+      padding: _kSideGutter,
+      child: Wrap(alignment: WrapAlignment.center, spacing: Space.s16, runSpacing: 6, children: [
         item(DeskState.free, 'Free'),
         item(DeskState.taken, 'Taken'),
         item(DeskState.selected, 'Your pick'),

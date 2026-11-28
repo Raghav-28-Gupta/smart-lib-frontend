@@ -1,71 +1,103 @@
+// lib/core/theme/smartlib_tokens.dart
+//
+// The colours `ColorScheme` has no role for: the page canvas, the status colours
+// (success and warning, each with a container for badges and panels) and the
+// three book-cover tones. Everything else a screen needs comes from the
+// `ColorScheme` in `smartlib_theme.dart`. Screens hold no hex values.
+
 import 'package:flutter/material.dart';
+import 'smartlib_theme.dart' show CoverPalette;
 
 class SmartLibTokens extends ThemeExtension<SmartLibTokens> {
   const SmartLibTokens({
-    required this.bg,
-    required this.surface,
-    required this.text,
-    required this.divider,
-    required this.neutral,
-    required this.accent,
-    required this.accent2,
-    required this.spacing,
-    required this.radiusSm,
-    required this.radiusMd,
-    required this.radiusLg,
-    required this.shadowSm,
-    required this.shadowMd,
-    required this.shadowLg,
+    required this.canvas,
+    required this.success,
+    required this.successContainer,
+    required this.warning,
+    required this.warningContainer,
+    required this.covers,
   });
 
-  final Color bg;
-  final Color surface;
-  final Color text;
-  final Color divider;
-  final Map<int, Color> neutral;
-  final Map<int, Color> accent;
-  final Map<int, Color> accent2;
-  final Map<int, double> spacing;
-  final double radiusSm;
-  final double radiusMd;
-  final double radiusLg;
-  final List<BoxShadow> shadowSm;
-  final List<BoxShadow> shadowMd;
-  final List<BoxShadow> shadowLg;
+  /// The page background behind cards (the scaffold's colour).
+  final Color canvas;
 
-  static SmartLibTokens standard() {
-    Color ink(double opacity) => const Color(0xFF2e2b25).withValues(alpha: opacity);
+  /// Status text and icons that say something went well, and the tint behind them.
+  final Color success;
+  final Color successContainer;
+
+  /// Status text and icons that ask for attention, and the tint behind them.
+  final Color warning;
+  final Color warningContainer;
+
+  /// Each [CoverPalette]'s tone: the cover's fill and the colour of its initial.
+  /// Covers are content, not chrome.
+  final Map<CoverPalette, ({Color bg, Color fg})> covers;
+
+  static const SmartLibTokens light = SmartLibTokens(
+    canvas: Color(0xFFFAF8F5),
+    success: Color(0xFF2A6E47),
+    successContainer: Color(0xFFE4F1E8),
+    warning: Color(0xFF8A5A00),
+    warningContainer: Color(0xFFFBF0D9),
+    covers: {
+      CoverPalette.accent: (bg: Color(0xFFF1DDD0), fg: Color(0xFF7A3418)),
+      CoverPalette.accent2: (bg: Color(0xFFE1E6D6), fg: Color(0xFF3F4A32)),
+      CoverPalette.neutral: (bg: Color(0xFFECE5DA), fg: Color(0xFF4A433B)),
+    },
+  );
+
+  static const SmartLibTokens dark = SmartLibTokens(
+    canvas: Color(0xFF151311),
+    success: Color(0xFF7CC598),
+    successContainer: Color(0xFF173324),
+    warning: Color(0xFFE8B04B),
+    warningContainer: Color(0xFF3A2C10),
+    covers: {
+      CoverPalette.accent: (bg: Color(0xFF3D2619), fg: Color(0xFFF6C9AE)),
+      CoverPalette.accent2: (bg: Color(0xFF263021), fg: Color(0xFFC9D6B8)),
+      CoverPalette.neutral: (bg: Color(0xFF2E2A26), fg: Color(0xFFD9D1C6)),
+    },
+  );
+
+  /// The tokens of the theme around [context]; the light ones when it carries
+  /// none (a bare `MaterialApp` in a test).
+  static SmartLibTokens of(BuildContext context) => Theme.of(context).extension<SmartLibTokens>() ?? light;
+
+  @override
+  SmartLibTokens copyWith({
+    Color? canvas,
+    Color? success,
+    Color? successContainer,
+    Color? warning,
+    Color? warningContainer,
+    Map<CoverPalette, ({Color bg, Color fg})>? covers,
+  }) =>
+      SmartLibTokens(
+        canvas: canvas ?? this.canvas,
+        success: success ?? this.success,
+        successContainer: successContainer ?? this.successContainer,
+        warning: warning ?? this.warning,
+        warningContainer: warningContainer ?? this.warningContainer,
+        covers: covers ?? this.covers,
+      );
+
+  /// Blends every colour, so the light/dark switch animates instead of jumping.
+  @override
+  SmartLibTokens lerp(ThemeExtension<SmartLibTokens>? other, double t) {
+    if (other is! SmartLibTokens) return this;
     return SmartLibTokens(
-      bg: const Color(0xFFf5ead8),
-      surface: const Color(0xFFebddc5),
-      text: const Color(0xFF201e1d),
-      divider: const Color(0xFF201e1d).withValues(alpha: 0.16),
-      neutral: const {
-        100: Color(0xFFf9f4ed), 200: Color(0xFFeee7db), 300: Color(0xFFdcd3c4),
-        400: Color(0xFFc0b6a5), 500: Color(0xFFa19786), 600: Color(0xFF82796a),
-        700: Color(0xFF645c50), 800: Color(0xFF474238), 900: Color(0xFF2e2b25),
+      canvas: Color.lerp(canvas, other.canvas, t)!,
+      success: Color.lerp(success, other.success, t)!,
+      successContainer: Color.lerp(successContainer, other.successContainer, t)!,
+      warning: Color.lerp(warning, other.warning, t)!,
+      warningContainer: Color.lerp(warningContainer, other.warningContainer, t)!,
+      covers: {
+        for (final palette in CoverPalette.values)
+          palette: (
+            bg: Color.lerp(covers[palette]!.bg, other.covers[palette]!.bg, t)!,
+            fg: Color.lerp(covers[palette]!.fg, other.covers[palette]!.fg, t)!,
+          ),
       },
-      accent: const {
-        100: Color(0xFFfff2eb), 200: Color(0xFFffe1d0), 300: Color(0xFFffc6a5),
-        400: Color(0xFFf6a06b), 500: Color(0xFFd67f48), 600: Color(0xFFb2622d),
-        700: Color(0xFF8c491a), 800: Color(0xFF643312), 900: Color(0xFF402310),
-      },
-      accent2: const {
-        100: Color(0xFFf0fae1), 200: Color(0xFFe1eecc), 300: Color(0xFFccdbb2),
-        400: Color(0xFFaebf92), 500: Color(0xFF8fa073), 600: Color(0xFF728157),
-        700: Color(0xFF56633f), 800: Color(0xFF3d472b), 900: Color(0xFF272e1b),
-      },
-      spacing: const {1: 4.4, 2: 8.8, 3: 13.2, 4: 17.6, 6: 26.4, 8: 35.2},
-      radiusSm: 8, radiusMd: 16, radiusLg: 28,
-      shadowSm: [BoxShadow(color: ink(0.14), offset: const Offset(0, 1), blurRadius: 2)],
-      shadowMd: [BoxShadow(color: ink(0.16), offset: const Offset(0, 3), blurRadius: 10)],
-      shadowLg: [BoxShadow(color: ink(0.22), offset: const Offset(0, 12), blurRadius: 32)],
     );
   }
-
-  @override
-  SmartLibTokens copyWith() => this;
-
-  @override
-  SmartLibTokens lerp(ThemeExtension<SmartLibTokens>? other, double t) => this;
 }

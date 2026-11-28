@@ -1,12 +1,14 @@
 // test/features/bookings/bookings_screen_test.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartlib_frontend/core/auth/token_store.dart';
 import 'package:smartlib_frontend/core/router/app_router.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
 import 'package:smartlib_frontend/core/api_exception.dart';
+import 'package:smartlib_frontend/core/ui/action_panel.dart';
 import 'package:smartlib_frontend/core/ui/toast_overlay.dart';
 import 'package:smartlib_frontend/features/auth/auth_controller.dart';
 import 'package:smartlib_frontend/features/auth/auth_repository.dart';
@@ -18,6 +20,8 @@ import 'package:smartlib_frontend/features/notices/notices_controller.dart';
 import 'package:smartlib_frontend/models/app_user.dart';
 import 'package:smartlib_frontend/models/notice.dart';
 import 'package:smartlib_frontend/models/resource_booking.dart';
+import 'package:smartlib_frontend/widgets/growing_body.dart';
+import 'package:smartlib_frontend/widgets/kit.dart';
 import 'package:smartlib_frontend/widgets/loading_skeleton.dart';
 import '../../support/fake_token_store.dart';
 import '../../support/fixtures.dart';
@@ -325,6 +329,10 @@ void main() {
   });
 
   testWidgets('shows room requests: waiting with its deadline and Cancel, declined, expired and unknown', (tester) async {
+    // Tall, so all five cards are built and on screen whatever height a card takes.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 2400);
+    addTearDown(tester.view.reset);
     final repo = _ListedBookings([
       _room('bk-1', BookingStatus.requested),
       _room('bk-2', BookingStatus.declined, reason: 'Reserved for an event'),
@@ -406,6 +414,18 @@ void main() {
       // Still a live booking on its new resource: its own status and buttons stay.
       expect(find.textContaining('check-in opens at the start time'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
+    });
+
+    testWidgets('the move line is body text in onSurface, not grey metadata: the student did not cause it', (tester) async {
+      await _pumpBookings(tester, [_library('bk-1', BookingStatus.upcomingFar, movedFrom: 'Reading Room A · Desk 12')]);
+
+      final line = find.text('Moved from Reading Room A · Desk 12 by the library');
+      expect(line, findsOneWidget);
+      final theme = Theme.of(tester.element(line));
+      // The style the line is really drawn in, after the theme's defaults are merged in.
+      final drawn = tester.widget<RichText>(find.descendant(of: line, matching: find.byType(RichText))).text.style!;
+      expect(drawn.fontSize, theme.textTheme.bodyMedium!.fontSize);
+      expect(drawn.color, theme.colorScheme.onSurface);
     });
 
     testWidgets('a booking that was not moved shows no move line', (tester) async {
@@ -790,7 +810,7 @@ void main() {
     Finder reportButtons() => find.widgetWithText(TextButton, 'Report a problem');
     Finder noteField() => find.byType(TextField);
     Finder sendButton() => find.widgetWithText(FilledButton, 'Send');
-    Finder dialog() => find.byType(AlertDialog);
+    Finder dialog() => find.byType(ActionPanel);
     bool sendEnabled(WidgetTester tester) => tester.widget<FilledButton>(sendButton()).onPressed != null;
 
     // Opens the dialog on the first Report a problem button.
@@ -1191,7 +1211,7 @@ void main() {
     Finder disputeButtons() => find.widgetWithText(TextButton, 'Dispute');
     Finder reasonField() => find.byType(TextField);
     Finder sendButton() => find.widgetWithText(FilledButton, 'Send');
-    Finder dialog() => find.byType(AlertDialog);
+    Finder dialog() => find.byType(ActionPanel);
     bool sendEnabled(WidgetTester tester) => tester.widget<FilledButton>(sendButton()).onPressed != null;
     Finder onCard(String name, Finder what) => find.descendant(of: find.widgetWithText(Card, name), matching: what);
 
@@ -1911,7 +1931,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Send'));
       await tester.pump();
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(ActionPanel), findsOneWidget);
 
       // ...when A logs out and B logs in, whose own list is still on its way.
       repo.release = null;
@@ -1973,6 +1993,276 @@ void main() {
       expect(disputeButton, findsOneWidget);
       await tester.pump(const Duration(seconds: 3)); // A's toast goes
       container.dispose();
+    });
+  });
+
+  group('the restyled cards', () {
+    /// The haptics the platform is asked for, as the type each wanted, until the test ends.
+    List<String> recordHaptics(WidgetTester tester) {
+      final calls = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') calls.add((call.arguments as String).replaceFirst('HapticFeedbackType.', ''));
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      return calls;
+    }
+
+    /// My Bookings in a [size] window at [textScale], in [brightness], with the toast layer.
+    Future<void> pump(
+      WidgetTester tester,
+      MockBookingRepository? repo, {
+      Size size = const Size(800, 3000),
+      double textScale = 1,
+      Brightness brightness = Brightness.light,
+      bool disableAnimations = false,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: mockRepositoryOverrides(bookings: repo),
+        child: MaterialApp(
+          theme: buildSmartLibTheme(brightness),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale), disableAnimations: disableAnimations),
+            child: withToasts(context, child),
+          ),
+          home: const BookingsScreen(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    ResourceBooking booking(
+      String id,
+      BookingStatus status, {
+      ResourceType type = ResourceType.seat,
+      String name = 'Seat A1',
+      int grace = 0,
+      String? declineReason,
+      String? cancelReason,
+      String? movedFrom,
+      bool canReport = false,
+      bool reportOpen = false,
+      NoShowInfo? noShow,
+    }) {
+      final start = DateTime.now().add(const Duration(hours: 20));
+      return ResourceBooking(
+        id: id, resourceId: 'res-$id', resourceName: name, type: type, startTime: start, endTime: start.add(const Duration(hours: 1)),
+        status: status, graceRemainingSeconds: grace, declineReason: declineReason, cancelReason: cancelReason, movedFrom: movedFrom,
+        expiresAt: status == BookingStatus.requested ? start.add(kCheckInGracePeriod) : null,
+        canReport: canReport, reportOpen: reportOpen, noShow: noShow,
+      );
+    }
+
+    Finder card(String id) => find.byKey(ValueKey(id));
+    Finder textOn(String id, String text) => find.descendant(of: card(id), matching: find.text(text));
+    Finder aText(bool Function(String) matches) => find.byWidgetPredicate((w) => w is Text && matches(w.data ?? ''));
+
+    testWidgets('a card has an IconTile for its resource, the name in titleMedium and the time in bodySmall', (tester) async {
+      final seat = booking('b1', BookingStatus.upcomingFar, name: 'Seat A1');
+      final room = booking('b2', BookingStatus.upcomingFar, type: ResourceType.room, name: 'Group Room 201');
+      await pump(tester, _ListedBookings([seat, room]));
+      final theme = Theme.of(tester.element(find.byType(BookingsScreen)));
+
+      expect(tester.widget<IconTile>(find.descendant(of: card('b1'), matching: find.byType(IconTile))).icon, Icons.event_seat_outlined);
+      expect(tester.widget<IconTile>(find.descendant(of: card('b2'), matching: find.byType(IconTile))).icon, Icons.meeting_room_outlined);
+      expect(tester.getSize(find.descendant(of: card('b1'), matching: find.byType(IconTile))), const Size(40, 40));
+
+      for (final (id, name, b) in [('b1', 'Seat A1', seat), ('b2', 'Group Room 201', room)]) {
+        expect(tester.widget<Text>(textOn(id, name)).style, theme.textTheme.titleMedium, reason: id);
+        final time = tester.widget<Text>(textOn(id, b.timeSlot));
+        expect(time.style?.fontSize, theme.textTheme.bodySmall!.fontSize, reason: id);
+        expect(time.style?.color, theme.colorScheme.onSurfaceVariant, reason: id);
+      }
+    });
+
+    testWidgets('a card is keyed by its booking id and holds its body in a GrowingBody', (tester) async {
+      await pump(tester, _ListedBookings([booking('b1', BookingStatus.upcomingFar), booking('b2', BookingStatus.checkedIn)]));
+
+      for (final id in ['b1', 'b2']) {
+        expect(tester.widget(card(id)), isA<Card>(), reason: id);
+        expect(find.descendant(of: card(id), matching: find.byType(GrowingBody)), findsOneWidget, reason: id);
+      }
+    });
+
+    for (final (width, gutter) in [(360.0, 16.0), (800.0, 24.0)]) {
+      testWidgets('at $width dp the cards sit a $gutter dp gutter in from the edge and 10 dp apart', (tester) async {
+        final repo = _ListedBookings([booking('b1', BookingStatus.checkedIn), booking('b2', BookingStatus.checkedIn)]);
+        await pump(tester, repo, size: Size(width, 800));
+
+        // The card's own surface (the Card widget's box also holds its bottom margin).
+        Finder surface(String id) => find.descendant(of: card(id), matching: find.byType(Material)).first;
+        expect(tester.getTopLeft(surface('b1')).dx, gutter);
+        expect(tester.getTopRight(surface('b1')).dx, width - gutter);
+        expect(tester.getTopLeft(surface('b2')).dy - tester.getBottomLeft(surface('b1')).dy, 10);
+      });
+    }
+
+    for (final brightness in Brightness.values) {
+      testWidgets("a declined request's line and a cancelled-by-the-library line use the error colour (${brightness.name})", (tester) async {
+        await pump(
+          tester,
+          _ListedBookings([
+            booking('d1', BookingStatus.declined, type: ResourceType.room, declineReason: 'Reserved for an event'),
+            booking('d2', BookingStatus.declined, type: ResourceType.room),
+            booking('c1', BookingStatus.cancelledByLibrary, cancelReason: 'Room closed for maintenance'),
+            booking('c2', BookingStatus.cancelledByLibrary),
+            booking('x1', BookingStatus.expired, type: ResourceType.room),
+            booking('f1', BookingStatus.upcomingFar),
+            booking('k1', BookingStatus.checkedIn),
+          ]),
+          brightness: brightness,
+        );
+        final scheme = Theme.of(tester.element(find.byType(BookingsScreen))).colorScheme;
+        Color? colourOf(String id, String text) => tester.widget<Text>(textOn(id, text)).style?.color;
+
+        expect(colourOf('d1', 'Declined — Reserved for an event'), scheme.error);
+        expect(colourOf('d2', 'Declined by the library'), scheme.error);
+        expect(colourOf('c1', 'Cancelled by the library — Room closed for maintenance'), scheme.error);
+        expect(colourOf('c2', 'Cancelled by the library'), scheme.error);
+        // The others are not errors: an expired request, a live booking and a session under way.
+        expect(colourOf('x1', 'Expired — no librarian approved it in time'), isNot(scheme.error));
+        expect(tester.widget<Text>(aText((t) => t.startsWith('Starts ')).first).style?.color, isNot(scheme.error));
+        expect(colourOf('k1', 'Enjoy your session.'), isNot(scheme.error));
+      });
+    }
+
+    testWidgets('booking status sentences are plain text, never StatusBadges', (tester) async {
+      final repo = _ListedBookings([
+        booking('requested', BookingStatus.requested, type: ResourceType.room),
+        booking('declined', BookingStatus.declined, type: ResourceType.room, declineReason: 'Reserved for an event'),
+        booking('expired', BookingStatus.expired, type: ResourceType.room),
+        booking('cancelled', BookingStatus.cancelledByLibrary, cancelReason: 'Room closed'),
+        booking('far', BookingStatus.upcomingFar, movedFrom: 'Seat B2'),
+        booking('window', BookingStatus.inWindow, grace: 600),
+        booking('in', BookingStatus.checkedIn, canReport: true),
+        booking('reported', BookingStatus.checkedIn, reportOpen: true),
+        booking('released', BookingStatus.released),
+        booking('unknown', BookingStatus.unknown),
+        booking('missed', BookingStatus.released, noShow: const NoShowInfo(canDispute: true)),
+        booking('review', BookingStatus.released, noShow: _disputed(NoShowDisputeStatus.open)),
+        booking('upheld', BookingStatus.released, noShow: _disputed(NoShowDisputeStatus.upheld, note: 'The log shows no entry.')),
+        booking('removed', BookingStatus.released, noShow: _disputed(NoShowDisputeStatus.overturned)),
+      ]);
+      await pump(tester, repo, size: const Size(800, 6000));
+
+      expect(find.byType(StatusBadge), findsNothing);
+      for (final sentence in [
+        'Declined — Reserved for an event',
+        'Expired — no librarian approved it in time',
+        'Cancelled by the library — Room closed',
+        'Moved from Seat B2 by the library',
+        'Check in within 10:00',
+        'Reported',
+        'This booking was released after the grace period.',
+        "Update the app to see this item's status.",
+        'Under review',
+        'No-show stands',
+        'The log shows no entry.',
+        'No-show removed',
+      ]) {
+        expect(aText((t) => t == sentence), findsOneWidget, reason: sentence);
+      }
+      expect(aText((t) => t.startsWith('Waiting for a librarian · held until ')), findsOneWidget);
+      expect(aText((t) => t.startsWith('Starts ') && t.endsWith('check-in opens at the start time')), findsOneWidget);
+      expect(aText((t) => t == 'Missed. A no-show was recorded.'), findsNWidgets(3));
+      expect(aText((t) => t == 'Enjoy your session.'), findsNWidgets(2), reason: 'the two checked-in bookings');
+    });
+
+    testWidgets('the actions keep their types: Check In filled (and off when it is too early), Cancel, Report and Dispute as text buttons', (tester) async {
+      await pump(
+        tester,
+        _ListedBookings([
+          booking('window', BookingStatus.inWindow, grace: 600, canReport: true),
+          booking('far', BookingStatus.upcomingFar),
+          booking('missed', BookingStatus.released, noShow: const NoShowInfo(canDispute: true)),
+        ]),
+      );
+
+      final filled = find.widgetWithText(FilledButton, 'Check In');
+      expect(filled, findsOneWidget);
+      expect(tester.widget<FilledButton>(filled).onPressed, isNotNull);
+      final outlined = find.widgetWithText(OutlinedButton, 'Check In');
+      expect(outlined, findsOneWidget);
+      expect(tester.widget<OutlinedButton>(outlined).onPressed, isNull, reason: 'check-in opens at the start time');
+      expect(find.widgetWithText(TextButton, 'Cancel'), findsNWidgets(2));
+      expect(find.widgetWithText(TextButton, 'Report a problem'), findsOneWidget);
+      expect(find.widgetWithText(TextButton, 'Dispute'), findsOneWidget);
+      // The two Check Ins and their Cancel share a row, as before.
+      expect(tester.getTopLeft(outlined).dy, tester.getTopLeft(find.widgetWithText(TextButton, 'Cancel').last).dy);
+    });
+
+    testWidgets('Check In sends a light impact, once, and still checks in', (tester) async {
+      final haptics = recordHaptics(tester);
+      // The seeded bookings: one far off and one whose check-in window is open.
+      await pump(tester, null, size: const Size(800, 1200));
+      expect(haptics, isEmpty);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Check In'));
+      await tester.pump();
+      await tester.pump();
+
+      expect(haptics, ['lightImpact']);
+      expect(find.text('Enjoy your session.'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('a card gaining or losing a line under reduce motion never asserts, and a removed card does not disturb the next', (tester) async {
+      // Both wait for a librarian, so the 30-second re-check keeps running.
+      final repo = _ListedBookings([
+        booking('first', BookingStatus.requested, type: ResourceType.room, name: 'Group Room 201'),
+        booking('second', BookingStatus.requested, type: ResourceType.room, name: 'Group Room 202'),
+      ]);
+      await pump(tester, repo, size: const Size(800, 1200), disableAnimations: true);
+      expect(card('first'), findsOneWidget);
+      expect(find.descendant(of: card('first'), matching: find.byType(AnimatedSize)), findsNothing);
+
+      // The librarian answers: the first card changes its lines and then goes.
+      repo.bookings = [booking('first', BookingStatus.declined, type: ResourceType.room, name: 'Group Room 201', declineReason: 'Closed'), repo.bookings.last];
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(find.text('Declined — Closed'), findsOneWidget);
+
+      repo.bookings = [repo.bookings.last];
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(card('first'), findsNothing);
+      expect(card('second'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with motion on, a card that gains a line animates its height', (tester) async {
+      final repo = _ListedBookings([booking('first', BookingStatus.requested, type: ResourceType.room)]);
+      await pump(tester, repo, size: const Size(800, 1200));
+      expect(find.descendant(of: card('first'), matching: find.byType(AnimatedSize)), findsOneWidget);
+      repo.bookings = [booking('first', BookingStatus.upcomingFar, type: ResourceType.room)];
+      await tester.pump(const Duration(seconds: 30));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('at 360 px with 2.0 text every kind of card fits without overflow', (tester) async {
+      await pump(
+        tester,
+        _ListedBookings([
+          booking('requested', BookingStatus.requested, type: ResourceType.room, name: 'Discussion Pod 1 · 2 seats'),
+          booking('declined', BookingStatus.declined, type: ResourceType.room, declineReason: 'Reserved for a long event the library is holding'),
+          booking('cancelled', BookingStatus.cancelledByLibrary, cancelReason: 'Room closed for maintenance until further notice'),
+          booking('far', BookingStatus.upcomingFar, movedFrom: 'Reading Room A · Desk 14', canReport: true),
+          booking('window', BookingStatus.inWindow, grace: 600),
+          booking('missed', BookingStatus.released, noShow: const NoShowInfo(canDispute: true), canReport: true),
+          booking('upheld', BookingStatus.released, noShow: _disputed(NoShowDisputeStatus.upheld, note: 'The door log shows no entry at that time.')),
+        ]),
+        size: const Size(360, 9000),
+        textScale: 2,
+      );
+
+      expect(tester.takeException(), isNull);
+      for (final id in ['requested', 'declined', 'cancelled', 'far', 'window', 'missed', 'upheld']) {
+        expect(card(id), findsOneWidget, reason: id);
+      }
     });
   });
 }

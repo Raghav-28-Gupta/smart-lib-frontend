@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartlib_frontend/core/router/app_router.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
+import 'package:smartlib_frontend/widgets/pressable.dart';
 import 'support/mock_overrides.dart';
 
 void main() {
@@ -26,11 +27,11 @@ void main() {
     await tester.pumpAndSettle();
 
     // Home -> Search -> open a book that's currently available -> request it.
-    await tester.tap(find.text('Search').first);
+    await tester.tap(find.widgetWithText(Pressable, 'Search'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Atomic Habits');
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ListTile, 'Atomic Habits'));
+    await tester.tap(find.widgetWithText(Pressable, 'Atomic Habits'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Request to borrow'));
     await tester.pumpAndSettle();

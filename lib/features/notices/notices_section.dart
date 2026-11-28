@@ -1,7 +1,10 @@
 // lib/features/notices/notices_section.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../core/theme/dimens.dart';
+import '../../core/theme/smartlib_tokens.dart';
 import '../../models/notice.dart';
+import '../../widgets/kit.dart';
 import 'notices_controller.dart';
 
 const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -44,10 +47,13 @@ class NoticesSection extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Library notices', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: 6),
-        for (final n in notices) _NoticeCard(n),
-        const SizedBox(height: 14),
+        const SectionHeader(title: 'Library notices'),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: Space.cardGap,
+          children: [for (final n in notices) _NoticeCard(n)],
+        ),
+        const SizedBox(height: Space.s24),
       ],
     );
   }
@@ -61,24 +67,24 @@ class _NoticeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    // A formal notice stands out. Every other kind -- a booking's reminder, a recorded
-    // no-show, one this version doesn't know -- is drawn like any other: its title and
-    // body, as the server worded them, are all that matter.
+    // A formal notice stands out, in the warning colours. Every other kind -- a booking's
+    // reminder, a recorded no-show, one this version doesn't know -- is drawn like any other:
+    // its title and body, as the server worded them, are all that matter.
     final escalation = notice.kind == NoticeKind.overdueEscalation;
-    final accent = theme.colorScheme.primary;
-    final shape = theme.cardTheme.shape;
+    final tokens = SmartLibTokens.of(context);
     return Card(
-      shape: escalation && shape is RoundedRectangleBorder ? shape.copyWith(side: BorderSide(color: accent)) : null,
+      margin: EdgeInsets.zero,
+      color: escalation ? tokens.warningContainer : null,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(Space.s16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(notice.title, style: TextStyle(fontWeight: FontWeight.bold, color: escalation ? accent : null)),
-            const SizedBox(height: 2),
+            Text(notice.title, style: TextStyle(fontWeight: FontWeight.bold, color: escalation ? tokens.warning : null)),
+            const SizedBox(height: Space.s4),
             Text(notice.body),
-            const SizedBox(height: 4),
-            Text(_dateLabel(notice.createdAt), style: theme.textTheme.bodySmall),
+            const SizedBox(height: Space.s8),
+            Text(_dateLabel(notice.createdAt), style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ],
         ),
       ),

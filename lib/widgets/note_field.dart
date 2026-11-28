@@ -1,6 +1,6 @@
 // lib/widgets/note_field.dart
 import 'package:flutter/material.dart';
-import '../core/theme/smartlib_tokens.dart';
+import '../core/theme/dimens.dart';
 
 /// The longest note or reason the server takes: `z.string().trim().max(300)` on a fine
 /// dispute's reason, a no-show dispute's reason, a copy report's note (sent with the
@@ -32,11 +32,11 @@ bool noteTooLong(String text) => noteLength(text) > kMaxNoteLength;
 ///   [kNoteTooLongMessage] as its `errorText`, so a screen reader and a colour-blind
 ///   student hear why the dialog's button is off. The dialog disables its button with
 ///   [noteTooLong]; this widget does not know about it.
-/// - **A rounded rectangle, not the theme's pill**: the theme gives every field a 999 px
-///   radius, made for single-line fields. On a multi-line one the radius scales to half
-///   the field's height (about 88 px on a 176 px field), and the floating label's gap
-///   then removes the top edge of the outline. The border here is the theme's own, with
-///   the radius of the app's medium shapes; single-line fields keep the pill.
+/// - **A rounded rectangle at the app's medium radius**: the border is the theme's own
+///   outline, reshaped to [Radii.md] (12), the radius the theme gives every field. It is
+///   a fixed radius on purpose: on a multi-line field a radius that scales with the
+///   field's height (a pill) would grow to about 88 px on a 176 px field, and the
+///   floating label's gap would then remove the top edge of the outline.
 ///
 /// The counter redraws itself as the controller changes. The dialog still rebuilds on
 /// [onChanged] to recompute whether its button is on.
@@ -60,19 +60,14 @@ class NoteField extends StatelessWidget {
   final int maxLines;
   final ValueChanged<String>? onChanged;
 
-  /// The radius when the theme carries no [SmartLibTokens] (a test's bare `MaterialApp`);
-  /// the same as the tokens' `radiusMd`.
-  static const _fallbackRadius = 16.0;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final radius = theme.extension<SmartLibTokens>()?.radiusMd ?? _fallbackRadius;
-    // The theme sets only `border`, which also stands for the enabled, focused and error
-    // borders, so this one reshapes them all and keeps the theme's outline colour.
+    // The theme's `border` stands for any state it does not set itself, so this one keeps
+    // the theme's outline colour and fixes the radius.
     final themed = theme.inputDecorationTheme.border;
     final border = (themed is OutlineInputBorder ? themed : const OutlineInputBorder())
-        .copyWith(borderRadius: BorderRadius.circular(radius));
+        .copyWith(borderRadius: BorderRadius.circular(Radii.md));
     return ListenableBuilder(
       listenable: controller,
       builder: (context, _) {

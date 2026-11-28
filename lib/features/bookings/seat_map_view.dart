@@ -8,7 +8,7 @@
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
-import '../../core/theme/smartlib_tokens.dart';
+import '../../core/ui/haptics.dart';
 import '../../models/resource.dart';
 import 'seat_map.dart';
 
@@ -42,9 +42,11 @@ double deskSizeFor(double width, int columns) {
   return fit.clamp(kMinDeskSize, kMaxDeskSize).toDouble();
 }
 
-/// The theme colours of the four desk states.
-class DeskPalette {
-  const DeskPalette._({
+/// The theme colours of the four desk states, the panel they sit on and the bar
+/// marking the front of the room. All of them come from the [ColorScheme], so the
+/// map follows the light and dark themes.
+class SeatMapPalette {
+  const SeatMapPalette._({
     required this.free,
     required this.freeBorder,
     required this.freeText,
@@ -56,35 +58,38 @@ class DeskPalette {
     required this.offlineText,
     required this.pick,
     required this.pickBorder,
+    required this.pickText,
     required this.panel,
     required this.front,
     required this.frontText,
   });
 
-  factory DeskPalette.of(BuildContext context) {
-    final theme = Theme.of(context);
-    final t = theme.extension<SmartLibTokens>() ?? SmartLibTokens.standard();
-    return DeskPalette._(
+  factory SeatMapPalette.of(ThemeData theme) {
+    final s = theme.colorScheme;
+    return SeatMapPalette._(
       // Free: outlined, the lightest thing on the panel.
-      free: t.neutral[100]!,
-      freeBorder: t.neutral[600]!,
-      freeText: t.text,
+      free: s.surface,
+      freeBorder: s.outline,
+      freeText: s.onSurface,
       // Taken: filled and muted, no outline.
-      taken: t.neutral[400]!,
-      takenText: t.neutral[700]!,
-      // Out of service: hatched, so it never reads as taken or free.
-      offline: t.neutral[200]!,
-      offlineBorder: t.neutral[500]!,
-      offlineHatch: t.neutral[400]!,
-      offlineText: t.neutral[600]!,
-      // Your pick: the theme's olive, the colour of the selected day and time
-      // chips (ChoiceChip's selected colour, secondaryContainer, is the
-      // secondary in this theme). The primary is the copper of the buttons.
-      pick: theme.colorScheme.secondary,
-      pickBorder: t.accent2[800]!,
-      panel: theme.colorScheme.surface,
-      front: t.neutral[400]!,
-      frontText: t.neutral[700]!,
+      taken: s.surfaceContainerHigh,
+      takenText: s.onSurfaceVariant,
+      // Out of service: hatched, so it never reads as taken or free. The hatch and
+      // border are in outline: in the hairline colour they were too faint to tell
+      // from a taken desk.
+      offline: s.surfaceContainerLow,
+      offlineBorder: s.outline,
+      offlineHatch: s.outline,
+      offlineText: s.onSurfaceVariant,
+      // Your pick: the theme's copper, the colour of the selected day and time
+      // chips (ChoiceChip's selected colour is secondaryContainer, which the
+      // theme sets to the primary's container).
+      pick: s.primary,
+      pickBorder: s.primary,
+      pickText: s.onPrimary,
+      panel: s.surface,
+      front: s.surfaceContainer,
+      frontText: s.onSurfaceVariant,
     );
   }
 
@@ -99,6 +104,7 @@ class DeskPalette {
   final Color offlineText;
   final Color pick;
   final Color pickBorder;
+  final Color pickText;
   final Color panel;
   final Color front;
   final Color frontText;
@@ -119,12 +125,12 @@ class DeskFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = DeskPalette.of(context);
+    final p = SeatMapPalette.of(Theme.of(context));
     final (fill, border, text) = switch (state) {
       DeskState.free => (p.free, p.freeBorder, p.freeText),
       DeskState.taken => (p.taken, p.taken, p.takenText),
       DeskState.offline => (p.offline, p.offlineBorder, p.offlineText),
-      DeskState.selected => (p.pick, p.pickBorder, Colors.white),
+      DeskState.selected => (p.pick, p.pickBorder, p.pickText),
     };
     final radius = _deskRadius(size);
     final label = this.label;
@@ -219,7 +225,7 @@ class _SeatMapViewState extends State<SeatMapView> {
 
   @override
   Widget build(BuildContext context) {
-    final p = DeskPalette.of(context);
+    final p = SeatMapPalette.of(Theme.of(context));
     final zone = widget.zone;
     return Material(
       color: p.panel,
@@ -297,7 +303,7 @@ class _SeatMapViewState extends State<SeatMapView> {
               type: MaterialType.transparency,
               child: InkWell(
                 borderRadius: radius,
-                onTap: tappable ? () => widget.onPick(seat) : null,
+                onTap: tappable ? selectionHaptic(() => widget.onPick(seat)) : null,
               ),
             ),
           ),
@@ -317,7 +323,7 @@ class _FrontBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final p = DeskPalette.of(context);
+    final p = SeatMapPalette.of(Theme.of(context));
     return Padding(
       padding: const EdgeInsets.only(top: 2, bottom: 8),
       child: Column(children: [

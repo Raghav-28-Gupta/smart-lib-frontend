@@ -3,12 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/clock.dart';
+import '../../core/theme/dimens.dart';
+import '../../core/theme/smartlib_tokens.dart';
 import '../../core/time_format.dart';
+import '../../core/ui/breakpoints.dart';
 import '../../core/ui/ui_controller.dart';
 import '../../models/borrow_request.dart';
 import '../../models/reservation.dart';
 import '../../widgets/book_cover.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/kit.dart';
 import '../../widgets/loading_skeleton.dart';
 import '../../widgets/pending_refresh.dart';
 import '../borrow_requests/borrow_requests_controller.dart';
@@ -129,6 +133,8 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
         ? latest
         : null;
     final requestLabel = outcome == null ? 'Request to borrow' : 'Request again';
+    final theme = Theme.of(context);
+    final gutter = pageGutter(context);
 
     return PendingRefresh(
       active: pending != null,
@@ -136,82 +142,130 @@ class _BookDetailScreenState extends ConsumerState<BookDetailScreen> {
       child: Scaffold(
         appBar: AppBar(),
         body: bookAsync.when(
-          loading: () => const Padding(padding: EdgeInsets.all(20), child: LoadingSkeleton(height: 210, borderRadius: 16)),
+          loading: () => ContentWidth(
+            child: Padding(padding: EdgeInsets.all(gutter), child: const LoadingSkeleton(height: 210, borderRadius: Radii.lg)),
+          ),
           error: (e, st) => ErrorState(title: "Couldn't load this book", onRetry: () => ref.invalidate(bookByIdProvider(widget.bookId))),
           data: (book) {
             if (book == null) return const Center(child: Text('Select a book to view its details.'));
-            final copiesLine = Row(mainAxisSize: MainAxisSize.min, children: [
-              const Icon(Icons.check_circle, size: 15),
-              const SizedBox(width: 6),
-              Text('${book.freeCopies} of ${book.totalCopies} copies available'),
-            ]);
+            // The icon is a status mark, not reading text: it stays at its size, and the
+            // line beside it wraps at a large text size instead of overflowing.
+            Widget statusRow(IconData icon, String line, {Color? color}) => Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // 2 dp centres the 16 dp icon on the first 20 dp line.
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Icon(icon, size: 16, color: color),
+                    ),
+                    const SizedBox(width: Space.s8),
+                    Expanded(child: Text(line)),
+                  ],
+                );
+            final copiesLine = statusRow(
+              Icons.check_circle,
+              '${book.freeCopies} of ${book.totalCopies} copies available',
+              color: SmartLibTokens.of(context).success,
+            );
+            // The scroll view spans the window; only the column inside it is capped.
             return SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-              child: Column(children: [
-                BookCover(book: book, width: 148, height: 208),
-                const SizedBox(height: 14),
-                Text(book.title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
-                Text(book.author, textAlign: TextAlign.center),
-                const SizedBox(height: 8),
-                Chip(label: Text(book.genre)),
-                const SizedBox(height: 12),
-                Text(book.description),
-                const SizedBox(height: 16),
-                if (alreadyBorrowed) ...[
-                  copiesLine,
-                  const SizedBox(height: 10),
-                  TextButton(
-                      onPressed: () => context.go('/loans'),
-                      child: const Text('Borrowed — see My Loans for the due date')),
-                ] else if (pending != null) ...[
-                  Text(
-                    'Requested — waiting for a librarian. Expires ${dayTimeLabel(pending.expiresAt, now: ref.read(clockProvider)())}.',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 10),
-                  TextButton(
-                      onPressed: _cancelling.contains(pending.id) ? null : () => _cancelRequest(pending),
-                      child: const Text('Cancel request')),
-                ] else ...[
-                  if (outcome != null) ...[
-                    Text(_outcomeLine(outcome), textAlign: TextAlign.center),
-                    const SizedBox(height: 10),
+              padding: EdgeInsets.fromLTRB(gutter, Space.s12, gutter, Space.s24),
+              child: ContentWidth(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        BookCover(book: book, width: 120, height: 168),
+                        const SizedBox(width: Space.s16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(book.title, style: theme.textTheme.headlineSmall),
+                              const SizedBox(height: Space.s4),
+                              Text(
+                                book.author,
+                                style: theme.textTheme.bodyLarge!.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: Space.s16),
+                    Align(alignment: AlignmentDirectional.centerStart, child: Chip(label: Text(book.genre))),
+                    const SizedBox(height: Space.s12),
+                    Text(book.description),
+                    const SizedBox(height: Space.s24),
+                    // Every status line sits in this one Card, next to the button it explains.
+                    Card(
+                      margin: EdgeInsets.zero,
+                      child: Padding(
+                        padding: const EdgeInsets.all(Space.s16),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (alreadyBorrowed) ...[
+                              copiesLine,
+                              const SizedBox(height: Space.s12),
+                              TextButton(
+                                  onPressed: () => context.go('/loans'),
+                                  child: const Text('Borrowed — see My Loans for the due date')),
+                            ] else if (pending != null) ...[
+                              Text(
+                                'Requested — waiting for a librarian. Expires ${dayTimeLabel(pending.expiresAt, now: ref.read(clockProvider)())}.',
+                              ),
+                              const SizedBox(height: Space.s12),
+                              TextButton(
+                                  onPressed: _cancelling.contains(pending.id) ? null : () => _cancelRequest(pending),
+                                  child: const Text('Cancel request')),
+                            ] else ...[
+                              if (outcome != null) ...[
+                                Text(_outcomeLine(outcome)),
+                                const SizedBox(height: Space.s12),
+                              ],
+                              if (mine?.status == ReservationStatus.held) ...[
+                                // Held copies are refused to everyone else, so this is the
+                                // one case where the request button shows although the
+                                // shelf copy is held.
+                                statusRow(Icons.bookmark_added, _heldLine(mine!)),
+                                const SizedBox(height: Space.s12),
+                                FilledButton(onPressed: _request, child: Text(requestLabel)),
+                                const SizedBox(height: Space.s8),
+                                TextButton(onPressed: () => _leaveWaitlist(mine), child: const Text('Release it to the next student')),
+                              ] else if (mine != null) ...[
+                                const Text('Currently unavailable'),
+                                const SizedBox(height: Space.s4),
+                                Text(mine.queuePosition != null ? "You're #${mine.queuePosition} in line." : "You're on the waitlist."),
+                                const SizedBox(height: Space.s12),
+                                TextButton(onPressed: () => _leaveWaitlist(mine), child: const Text('Leave waitlist')),
+                              ] else if (book.freeCopies > 0) ...[
+                                copiesLine,
+                                const SizedBox(height: Space.s12),
+                                FilledButton(onPressed: _request, child: Text(requestLabel)),
+                              ] else ...[
+                                Text(book.availableCopies > 0
+                                    ? 'Every copy on the shelf is held for a student on the waitlist.'
+                                    : 'Currently unavailable'),
+                                const SizedBox(height: Space.s4),
+                                Text(book.waitlistCount > 0
+                                    ? '${book.waitlistCount} ${book.waitlistCount == 1 ? 'person' : 'people'} ahead of you on the waitlist.'
+                                    : "You'll be first in line."),
+                                const SizedBox(height: Space.s12),
+                                // Disabled until the waitlist has loaded: until then the screen
+                                // can't know whether you're already on it.
+                                OutlinedButton(onPressed: waitlist.isLoading ? null : _joinWaitlist, child: const Text('Join Waitlist')),
+                              ],
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
                   ],
-                  if (mine?.status == ReservationStatus.held) ...[
-                    // Held copies are refused to everyone else, so this is the
-                    // one case where the request button shows although the
-                    // shelf copy is held.
-                    Row(mainAxisSize: MainAxisSize.min, children: [
-                      const Icon(Icons.bookmark_added, size: 15),
-                      const SizedBox(width: 6),
-                      Flexible(child: Text(_heldLine(mine!))),
-                    ]),
-                    const SizedBox(height: 10),
-                    FilledButton(onPressed: _request, child: Text(requestLabel)),
-                    TextButton(onPressed: () => _leaveWaitlist(mine), child: const Text('Release it to the next student')),
-                  ] else if (mine != null) ...[
-                    const Text('Currently unavailable'),
-                    Text(mine.queuePosition != null ? "You're #${mine.queuePosition} in line." : "You're on the waitlist."),
-                    const SizedBox(height: 10),
-                    TextButton(onPressed: () => _leaveWaitlist(mine), child: const Text('Leave waitlist')),
-                  ] else if (book.freeCopies > 0) ...[
-                    copiesLine,
-                    const SizedBox(height: 10),
-                    FilledButton(onPressed: _request, child: Text(requestLabel)),
-                  ] else ...[
-                    Text(book.availableCopies > 0
-                        ? 'Every copy on the shelf is held for a student on the waitlist.'
-                        : 'Currently unavailable'),
-                    Text(book.waitlistCount > 0
-                        ? '${book.waitlistCount} ${book.waitlistCount == 1 ? 'person' : 'people'} ahead of you on the waitlist.'
-                        : "You'll be first in line."),
-                    const SizedBox(height: 10),
-                    // Disabled until the waitlist has loaded: until then the screen
-                    // can't know whether you're already on it.
-                    OutlinedButton(onPressed: waitlist.isLoading ? null : _joinWaitlist, child: const Text('Join Waitlist')),
-                  ],
-                ],
-              ]),
+                ),
+              ),
             );
           },
         ),

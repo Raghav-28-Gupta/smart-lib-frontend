@@ -6,11 +6,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartlib_frontend/core/theme/motion.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
 import 'package:smartlib_frontend/core/ui/toast_overlay.dart';
 import 'package:smartlib_frontend/features/fines/fine_repository.dart';
+import 'package:smartlib_frontend/features/fines/fines_controller.dart';
 import 'package:smartlib_frontend/features/fines/fines_section.dart';
 import 'package:smartlib_frontend/models/fine.dart';
+import 'package:smartlib_frontend/widgets/kit.dart';
 import '../../support/mock_overrides.dart';
 import '../../support/note_field_expect.dart';
 
@@ -20,10 +23,11 @@ Fine _fine(
   double amount = 30,
   double? was,
   FineStatus status = FineStatus.outstanding,
+  FineDispute? dispute,
 }) =>
     Fine(
       id: id, reason: FineReason.overdue, item: item, amount: amount, originalAmount: was ?? amount,
-      status: status, date: DateTime.now().subtract(const Duration(days: 2)),
+      status: status, date: DateTime.now().subtract(const Duration(days: 2)), dispute: dispute,
     );
 
 /// The Fines section alone, on a 360 x 740 phone (the app's main platform), under the
@@ -63,7 +67,7 @@ Future<void> _type(WidgetTester tester, String text) async {
 
 void main() {
   group('the Dispute dialog on a 360 x 740 phone', () {
-    testWidgets('fits the screen with a long reason, and its field is a rounded rectangle, not the theme\'s pill', (tester) async {
+    testWidgets('fits the screen with a long reason, and its field is a rounded rectangle, not a pill', (tester) async {
       await _pumpFines(tester);
       await _openDialog(tester);
 
@@ -199,6 +203,121 @@ void main() {
       // A fine that names no book or resource has nothing to add after its amount.
       expect(find.bySemanticsLabel('Dispute fine of ₹30'), findsOneWidget);
       handle.dispose();
+    });
+  });
+
+  group('the fine card', () {
+    Finder badge(String label) => find.widgetWithText(StatusBadge, label);
+    BadgeTone tone(WidgetTester tester, String label) => tester.widget<StatusBadge>(badge(label)).tone;
+
+    testWidgets("a fine's status word is a StatusBadge with the exact text and the error tone", (tester) async {
+      await _pumpFines(tester, fines: [_fine('f1')]);
+
+      expect(badge('Outstanding'), findsOneWidget);
+      expect(tester.widget<StatusBadge>(badge('Outstanding')).label, 'Outstanding'); // not upper-cased
+      expect(tone(tester, 'Outstanding'), BadgeTone.error);
+      // The word is the badge's, not also loose text on the card.
+      expect(find.text('Outstanding'), findsOneWidget);
+    });
+
+    testWidgets('Paid is success, Waived neutral and Adjusted error (a lowered fine is still owed)', (tester) async {
+      await _pumpFines(tester, fines: [
+        _fine('f1', status: FineStatus.paid),
+        _fine('f2', item: 'Sapiens', amount: 0, was: 40, status: FineStatus.waived),
+        _fine('f3', item: 'Atomic Habits', amount: 20, was: 30, status: FineStatus.adjusted),
+      ]);
+
+      expect(tone(tester, 'Paid'), BadgeTone.success);
+      expect(tone(tester, 'Waived'), BadgeTone.neutral);
+      // Fine badges are error, success or neutral only: copper is for actions.
+      expect(tone(tester, 'Adjusted'), BadgeTone.error);
+    });
+
+    testWidgets('when a fine leaves the list, the next card keeps its own body (no resize animation of the old one)',
+        (tester) async {
+      final repo = await _pumpFines(tester, fines: [
+        _fine('f1'),
+        _fine('f2', item: 'Sapiens', amount: 20, was: 30, status: FineStatus.adjusted),
+      ]);
+      // The card's growing body, the nearest AnimatedSize around its item name.
+      Element bodyOf(String item) => find.ancestor(of: find.text(item), matching: find.byType(AnimatedSize)).evaluate().first;
+      final before = bodyOf('Sapiens');
+
+      repo.fines = [repo.fines.last];
+      await ProviderScope.containerOf(tester.element(find.byType(FinesSection))).read(finesControllerProvider.notifier).refreshQuietly();
+      await tester.pump();
+      expect(find.text('Operating System Concepts'), findsNothing);
+      expect(bodyOf('Sapiens'), same(before));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the amount is titleMedium on the right, and the item name is titleMedium on the left', (tester) async {
+      await _pumpFines(tester, fines: [_fine('f1')]);
+      final theme = Theme.of(tester.element(find.byType(FinesSection)));
+
+      final amount = find.text('₹30');
+      final item = find.text('Operating System Concepts');
+      expect(tester.widget<Text>(amount).style, theme.textTheme.titleMedium);
+      expect(tester.widget<Text>(item).style, theme.textTheme.titleMedium);
+      expect(tester.getTopLeft(amount).dx, greaterThan(tester.getTopRight(item).dx));
+      // At the card's right edge (360 wide, 16 of page gutter, 16 of card padding).
+      expect(tester.getTopRight(amount).dx, 360 - 16 - 16);
+    });
+
+    testWidgets('a disputed fine shows Under review inside an AnimatedSize', (tester) async {
+      await _pumpFines(tester, fines: [_fine('f1', dispute: const FineDispute(status: DisputeStatus.open))]);
+
+      expect(find.text('Under review'), findsOneWidget);
+      // A short status, so a warning badge; the fine itself is still outstanding.
+      expect(tone(tester, 'Under review'), BadgeTone.warning);
+      expect(tone(tester, 'Outstanding'), BadgeTone.error);
+      expect(_disputeButtons, findsNothing);
+      // The card's body is the one AnimatedSize around it (the medium duration), so a
+      // line that arrives (the dispute answered, a read-after-write) grows the card smoothly.
+      final body = find.ancestor(of: find.text('Under review'), matching: find.byType(AnimatedSize));
+      expect(body, findsOneWidget);
+      expect(tester.widget<AnimatedSize>(body).duration, Motion.medium);
+    });
+
+    testWidgets('an upheld dispute adds its two lines, and a waived, adjusted or unknown one nothing', (tester) async {
+      await _pumpFines(tester, fines: [
+        _fine('f1', dispute: const FineDispute(status: DisputeStatus.upheld, note: 'The scan log shows it came back a day late.')),
+        _fine('f2', item: 'Sapiens', dispute: const FineDispute(status: DisputeStatus.waived, note: 'Medical leave')),
+        _fine('f3', item: 'Atomic Habits', dispute: const FineDispute(status: DisputeStatus.adjusted, note: 'Lowered')),
+        _fine('f4', item: 'Deep Work', dispute: const FineDispute(status: DisputeStatus.unknown, note: 'A later reply.')),
+      ]);
+
+      expect(find.text('The library kept this fine.'), findsOneWidget);
+      expect(find.text('The scan log shows it came back a day late.'), findsOneWidget);
+      expect(find.text('Medical leave'), findsNothing);
+      expect(find.text('Lowered'), findsNothing);
+      expect(find.text('A later reply.'), findsNothing);
+      expect(find.text('Under review'), findsNothing);
+      expect(_disputeButtons, findsNothing);
+    });
+
+    testWidgets('a fine in a status this version does not know says to update the app, with no badge', (tester) async {
+      await _pumpFines(tester, fines: [_fine('f1', item: 'Atomic Habits', status: FineStatus.unknown)]);
+
+      expect(find.text("Update the app to see this item's status."), findsOneWidget);
+      expect(find.byType(StatusBadge), findsNothing);
+      expect(_disputeButtons, findsNothing);
+    });
+
+    testWidgets('the section is headed by a SectionHeader that carries "Outstanding: ₹X" only while something is owed', (tester) async {
+      await _pumpFines(tester, fines: [_fine('f1'), _fine('f2', item: 'Sapiens', amount: 20, status: FineStatus.adjusted)]);
+      final header = find.widgetWithText(SectionHeader, 'Fines');
+      expect(header, findsOneWidget);
+      expect(find.descendant(of: header, matching: find.text('Outstanding: ₹50')), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFines(tester, fines: [_fine('f1', status: FineStatus.paid)]);
+      expect(find.widgetWithText(SectionHeader, 'Fines'), findsOneWidget);
+      expect(find.textContaining('Outstanding:'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await _pumpFines(tester, fines: const []);
+      expect(find.text('No fines.'), findsOneWidget);
     });
   });
 }

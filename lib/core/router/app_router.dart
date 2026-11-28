@@ -13,7 +13,7 @@ import '../../features/home/home_screen.dart';
 import '../../features/loans/loans_screen.dart';
 import '../../features/profile/profile_screen.dart';
 import '../../features/recommendations/recommendations_screen.dart';
-import '../ui/confirm_dialog.dart';
+import 'app_shell.dart';
 
 // Keyed on status, not loggedIn: unknown -> unauthenticated doesn't change
 // loggedIn (false both ways), but it has to move the user off the splash.
@@ -25,9 +25,15 @@ class _AuthRefresh extends ChangeNotifier {
   }
 }
 
-const _tabPaths = ['/home', '/search', '/loans', '/bookings', '/profile'];
-const _tabIcons = [Icons.home, Icons.search, Icons.menu_book, Icons.event, Icons.person];
-const _tabLabels = ['Home', 'Search', 'Loans', 'Bookings', 'Profile'];
+// A tab is not pushed over the last one: the shell fades the new tab in
+// (`AppShell`), so the page has no transition of its own and the old tab is gone
+// at once. Without this the theme's page transition would keep the old tab
+// mounted under the new one for its 350 ms. Each tab is still its own page, so
+// every visit builds a fresh screen.
+GoRoute _tab(String path, Widget screen) => GoRoute(
+      path: path,
+      pageBuilder: (context, state) => NoTransitionPage<void>(key: state.pageKey, child: screen),
+    );
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _AuthRefresh(ref);
@@ -47,13 +53,13 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
       GoRoute(path: '/login', builder: (context, state) => const AuthScreen()),
       ShellRoute(
-        builder: (context, state, child) => _AppShell(location: state.matchedLocation, child: child),
+        builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
         routes: [
-          GoRoute(path: '/home', builder: (context, state) => const HomeScreen()),
-          GoRoute(path: '/search', builder: (context, state) => const SearchScreen()),
-          GoRoute(path: '/loans', builder: (context, state) => const LoansScreen()),
-          GoRoute(path: '/bookings', builder: (context, state) => const BookingsScreen()),
-          GoRoute(path: '/profile', builder: (context, state) => const ProfileScreen()),
+          _tab('/home', const HomeScreen()),
+          _tab('/search', const SearchScreen()),
+          _tab('/loans', const LoansScreen()),
+          _tab('/bookings', const BookingsScreen()),
+          _tab('/profile', const ProfileScreen()),
         ],
       ),
       GoRoute(path: '/book/:id', builder: (context, state) => BookDetailScreen(bookId: state.pathParameters['id']!)),
@@ -62,23 +68,3 @@ final routerProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
-
-class _AppShell extends StatelessWidget {
-  const _AppShell({required this.location, required this.child});
-  final String location;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final index = _tabPaths.indexOf(location).clamp(0, _tabPaths.length - 1);
-    return Scaffold(
-      // Toasts are mounted at the app root (main.dart), above every route.
-      body: Stack(children: [child, const ConfirmDialogHost()]),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: index,
-        onDestinationSelected: (i) => context.go(_tabPaths[i]),
-        destinations: [for (var i = 0; i < _tabPaths.length; i++) NavigationDestination(icon: Icon(_tabIcons[i]), label: _tabLabels[i])],
-      ),
-    );
-  }
-}

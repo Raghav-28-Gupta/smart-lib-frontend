@@ -1,5 +1,6 @@
 // test/features/bookings/booking_flow_screen_test.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartlib_frontend/core/api_exception.dart';
@@ -12,6 +13,7 @@ import 'package:smartlib_frontend/features/bookings/demo_seat_layout.dart';
 import 'package:smartlib_frontend/features/bookings/seat_map_view.dart';
 import 'package:smartlib_frontend/features/bookings/time_slots.dart';
 import 'package:smartlib_frontend/models/resource_booking.dart';
+import 'package:smartlib_frontend/widgets/kit.dart';
 import '../../support/mock_overrides.dart';
 
 /// Every booking is refused, with nothing else free to suggest.
@@ -163,6 +165,43 @@ Text _slotText(WidgetTester tester, String slot) =>
 Finder _inTimeChip(String slot, String text) => find.descendant(of: find.byKey(Key('timeChip-$slot')), matching: find.text(text));
 
 Finder _inBar(String text) => find.descendant(of: find.byKey(const Key('seatBar')), matching: find.text(text));
+
+/// The haptics the platform is asked for, as the type each wanted ('selectionClick',
+/// 'lightImpact'), in order, until the test ends.
+List<String> _recordHaptics(WidgetTester tester) {
+  final calls = <String>[];
+  tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+    if (call.method == 'HapticFeedback.vibrate') calls.add((call.arguments as String).replaceFirst('HapticFeedbackType.', ''));
+    return null;
+  });
+  addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+  return calls;
+}
+
+/// The booking flow in a [size] window at [textScale], with the toast layer as the app mounts it.
+Future<void> _pumpSized(WidgetTester tester, {required Size size, double textScale = 1, BookingRepository? repo}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ProviderScope(
+    overrides: mockRepositoryOverrides(bookings: repo),
+    child: MaterialApp(
+      theme: buildSmartLibTheme(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+        child: withToasts(context, child),
+      ),
+      home: const BookingFlowScreen(),
+    ),
+  ));
+  await tester.pumpAndSettle();
+}
+
+/// The Seats / Rooms switch, tapped as the student does.
+Future<void> _showRooms(WidgetTester tester) async {
+  await tester.tap(find.text('Rooms'));
+  await tester.pumpAndSettle();
+}
 
 void main() {
   // ---- Seats: day, then time, then a desk on the map ----
@@ -551,5 +590,215 @@ void main() {
     expect(find.text('Request sent'), findsOneWidget);
     expect(find.text("We'll hold the slot until tomorrow, 9:15 AM. Check My Bookings for the librarian's answer."), findsOneWidget);
     expect(find.text('View My Bookings'), findsOneWidget);
+  });
+
+  // ---- The redesign: haptics, the bottom bar, the column, large text ----
+
+  group('the restyled flow', () {
+    testWidgets('choosing a day, a time and a desk each send a selection click; Book sends a light impact', (tester) async {
+      final haptics = _recordHaptics(tester);
+      await _pumpSeats(tester);
+      expect(haptics, isEmpty, reason: 'nothing fires before the student chooses');
+
+      await _tapKey(tester, 'dateChip-1');
+      expect(haptics, ['selectionClick']);
+      await _tapKey(tester, 'timeChip-10:00 AM');
+      expect(haptics, ['selectionClick', 'selectionClick']);
+      await _tapKey(tester, 'desk-s-rra-1');
+      expect(haptics, ['selectionClick', 'selectionClick', 'selectionClick']);
+      expect(find.byKey(const Key('seatBar')), findsOneWidget);
+
+      // Continue in the bar, then the booking itself: a light impact each, once.
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+      expect(haptics.where((h) => h == 'lightImpact'), hasLength(1));
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm booking'));
+      await tester.pumpAndSettle();
+      expect(find.text('Booked'), findsOneWidget);
+      expect(haptics, ['selectionClick', 'selectionClick', 'selectionClick', 'lightImpact', 'lightImpact']);
+    });
+
+    testWidgets('a zone chip and an unplaced seat send a selection click too', (tester) async {
+      await _pumpSeats(tester, repo: _UnplacedSeatRepository());
+      await _tapKey(tester, 'dateChip-1');
+      final haptics = _recordHaptics(tester);
+
+      await _tapKey(tester, 'zoneChip-Silent Zone');
+      expect(haptics, ['selectionClick']);
+      await _tapKey(tester, 'unplaced-x1');
+      expect(haptics, ['selectionClick', 'selectionClick']);
+      expect(find.byKey(const Key('seatBar')), findsOneWidget);
+    });
+
+    testWidgets('a desk that is taken sends no click and picks nothing', (tester) async {
+      await _pumpSeats(tester, now: DateTime(2026, 11, 27, 8));
+      await _tapKey(tester, 'timeChip-3:00 PM');
+      final haptics = _recordHaptics(tester);
+
+      final desk14 = find.byKey(const Key('desk-s2')); // taken at 3 PM today
+      await tester.ensureVisible(desk14);
+      await tester.pumpAndSettle();
+      await tester.tap(desk14, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(haptics, isEmpty);
+      expect(find.byKey(const Key('seatBar')), findsNothing);
+    });
+
+    testWidgets('Rooms: a time sends a selection click, and Continue a light impact', (tester) async {
+      await _pumpSeats(tester);
+      await _showRooms(tester);
+      final haptics = _recordHaptics(tester);
+
+      await _tapKey(tester, 'dateChip-1');
+      expect(haptics, ['selectionClick']);
+      await tester.tap(find.text('9:00 AM').first);
+      await tester.pumpAndSettle();
+      expect(haptics, ['selectionClick', 'selectionClick']);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+      expect(haptics, ['selectionClick', 'selectionClick', 'lightImpact']);
+      expect(find.text('Confirm your request'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Send request'));
+      await tester.pumpAndSettle();
+      expect(haptics.last, 'lightImpact');
+      expect(find.text('Request sent'), findsOneWidget);
+    });
+
+    testWidgets('the seat bar and the room bar are bottom action bars: surface, a top outlineVariant hairline, padding 16', (tester) async {
+      await _pumpSeats(tester);
+      await _tapKey(tester, 'dateChip-1');
+      await _tapKey(tester, 'desk-s-rra-1');
+      final scheme = Theme.of(tester.element(find.byType(BookingFlowScreen))).colorScheme;
+
+      void expectBar(Finder bar) {
+        final material = tester.widget<Material>(bar);
+        expect(material.color, scheme.surface);
+        expect(material.shape, Border(top: BorderSide(color: scheme.outlineVariant)));
+        expect(
+          find.descendant(of: bar, matching: find.byWidgetPredicate((w) => w is Padding && w.padding == const EdgeInsets.all(16))),
+          findsOneWidget,
+        );
+        expect(find.descendant(of: bar, matching: find.widgetWithText(FilledButton, 'Continue')), findsOneWidget);
+        // Full width, and flush with the bottom of the window (800 x 600 here).
+        expect(tester.getSize(bar).width, 800);
+        expect(tester.getBottomLeft(bar).dy, 600);
+      }
+
+      expectBar(find.byKey(const Key('seatBar')));
+
+      await _showRooms(tester);
+      await tester.tap(find.text('9:00 AM').first);
+      await tester.pumpAndSettle();
+      expectBar(find.byKey(const Key('roomBar')));
+      expect(find.text('Group Room 201 · 4 seats\nTomorrow · 9:00 AM'), findsOneWidget);
+    });
+
+    testWidgets('the day, time and zone chips and the Seats / Rooms switch take their look from the theme', (tester) async {
+      await _pumpSeats(tester);
+      await _tapKey(tester, 'dateChip-1');
+
+      for (final key in ['dateChip-1', 'timeChip-9:00 AM', 'zoneChip-Reading Room A']) {
+        final chip = _chip(tester, key);
+        // No per-chip shape, colour or border: the theme's chip (radius 12) draws them.
+        expect(chip.shape, isNull, reason: key);
+        expect(chip.selectedColor, isNull, reason: key);
+        expect(chip.backgroundColor, isNull, reason: key);
+        expect(chip.side, isNull, reason: key);
+      }
+      final switcher = tester.widget<SegmentedButton<ResourceType>>(find.byType(SegmentedButton<ResourceType>));
+      expect(switcher.style, isNull, reason: 'the theme styles it');
+    });
+
+    testWidgets('below 840 dp the flow fills the window; at 1000 dp it sits in a centred 720 dp column', (tester) async {
+      await _pumpSized(tester, size: const Size(800, 700));
+      expect(find.byType(ContentWidth), findsOneWidget);
+      var column = find.descendant(of: find.byType(ContentWidth), matching: find.byType(Column)).first;
+      expect(tester.getSize(column).width, 800);
+
+      await _pumpSized(tester, size: const Size(1000, 700));
+      column = find.descendant(of: find.byType(ContentWidth), matching: find.byType(Column)).first;
+      expect(tester.getSize(column).width, 720);
+      expect(tester.getCenter(column).dx, 500);
+      // The step after the pick is in the same column.
+      await _tapKey(tester, 'dateChip-1');
+      await _tapKey(tester, 'desk-s-rra-1');
+      expect(tester.getSize(find.byKey(const Key('seatBar'))).width, 720);
+      await tester.tap(find.widgetWithText(FilledButton, 'Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm your booking'), findsOneWidget);
+      expect(tester.getTopLeft(find.text('Confirm your booking')).dx, 140 + 24, reason: '(1000 - 720) / 2 plus a 24 dp gutter');
+    });
+
+    testWidgets('the day strip scrolls sideways and is as tall as its chips need, even at a large text size', (tester) async {
+      await _pumpSized(tester, size: const Size(360, 740), textScale: 2);
+
+      final strip = find.ancestor(of: find.byKey(const Key('dateChip-0')), matching: find.byType(SingleChildScrollView)).first;
+      expect(tester.widget<SingleChildScrollView>(strip).scrollDirection, Axis.horizontal);
+      expect(tester.getSize(strip).height, greaterThanOrEqualTo(tester.getSize(find.byKey(const Key('dateChip-0'))).height));
+      // Seven days do not fit in 360 dp at this size, so the strip scrolls.
+      expect(tester.getRect(find.byKey(const Key('dateChip-6'))).right, greaterThan(360));
+      await tester.ensureVisible(find.byKey(const Key('dateChip-6')));
+      await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const Key('dateChip-6'))).right, lessThanOrEqualTo(360));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the booking flow at 360 px with 2.0 text renders without overflow', (tester) async {
+      await _pumpSized(tester, size: const Size(360, 740), textScale: 2);
+      expect(tester.takeException(), isNull);
+
+      // Seats: a day, a time, a desk, its bar, the confirm step.
+      await _tapKey(tester, 'dateChip-1');
+      await _tapKey(tester, 'timeChip-5:00 PM');
+      await _tapKey(tester, 'desk-s-rra-1');
+      expect(find.byKey(const Key('seatBar')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tapText(tester, 'Continue');
+      expect(find.text('Confirm your booking'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tapText(tester, 'Change slot');
+
+      // The scripted conflict: its alternatives stack on a narrow, tall-text screen.
+      await _tapKey(tester, 'desk-s1');
+      await _tapText(tester, 'Continue');
+      await _tapText(tester, 'Confirm booking');
+      expect(find.text('That slot was just taken'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tapText(tester, 'Choose a different slot myself');
+
+      // Rooms: the list, its bar, the confirm step and the answer.
+      await _showRooms(tester);
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('9:00 AM').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('roomBar')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tapText(tester, 'Continue');
+      expect(find.text('Confirm your request'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await _tapText(tester, 'Send request');
+      expect(find.text('Request sent'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the same walk in dark at 320 px renders without overflow', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 640);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: mockRepositoryOverrides(),
+        child: MaterialApp(theme: buildSmartLibTheme(Brightness.dark), builder: withToasts, home: const BookingFlowScreen()),
+      ));
+      await tester.pumpAndSettle();
+
+      await _tapKey(tester, 'dateChip-1');
+      await _tapKey(tester, 'desk-s-rra-1');
+      expect(find.byKey(const Key('seatBar')), findsOneWidget);
+      await tester.tap(find.text('Continue'));
+      await tester.pumpAndSettle();
+      expect(find.text('Confirm your booking'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

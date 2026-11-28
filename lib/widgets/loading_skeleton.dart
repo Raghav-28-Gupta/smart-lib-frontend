@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../core/theme/smartlib_tokens.dart';
 
 class LoadingSkeleton extends StatelessWidget {
   const LoadingSkeleton({super.key, this.width = double.infinity, required this.height, this.borderRadius = 0});
@@ -9,10 +8,9 @@ class LoadingSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<SmartLibTokens>()!;
     return Container(
       width: width, height: height,
-      decoration: BoxDecoration(color: tokens.neutral[300], borderRadius: BorderRadius.circular(borderRadius)),
+      decoration: BoxDecoration(color: Theme.of(context).colorScheme.surfaceContainer, borderRadius: BorderRadius.circular(borderRadius)),
     );
   }
 }

@@ -1,9 +1,12 @@
 // test/features/loans/loans_screen_test.dart
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartlib_frontend/core/theme/motion.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
+import 'package:smartlib_frontend/core/theme/smartlib_tokens.dart';
 import 'package:smartlib_frontend/core/api_exception.dart';
 import 'package:smartlib_frontend/core/ui/confirm_dialog.dart';
 import 'package:smartlib_frontend/core/ui/toast_overlay.dart';
@@ -27,6 +30,8 @@ import 'package:smartlib_frontend/models/loan.dart';
 import 'package:smartlib_frontend/models/notice.dart';
 import 'package:smartlib_frontend/models/reservation.dart';
 import 'package:smartlib_frontend/models/return_report.dart';
+import 'package:smartlib_frontend/widgets/book_cover.dart';
+import 'package:smartlib_frontend/widgets/kit.dart';
 import 'package:smartlib_frontend/widgets/loading_skeleton.dart';
 import '../../support/fixtures.dart';
 import '../../support/mock_overrides.dart';
@@ -86,6 +91,16 @@ class _SlowCancel extends MockBorrowRequestRepository {
     cancels++;
     await release.future;
     return super.cancel(requestId);
+  }
+}
+
+/// The mock loans, recording the loans that were renewed.
+class _CountingRenewals extends MockLoanRepository {
+  final renewals = <String>[];
+  @override
+  Future<Loan> renew(String loanId) {
+    renewals.add(loanId);
+    return super.renew(loanId);
   }
 }
 
@@ -383,6 +398,25 @@ void main() {
     expect(find.text('Returned.'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     expect(find.text('Return').evaluate().length, before);
+  });
+
+  testWidgets('when a loan leaves the list, the next card keeps its own body (no resize animation of the old one)',
+      (tester) async {
+    await _pumpLoans(tester, loans: MockLoanRepository());
+    // A loan card's growing body: the nearest AnimatedSize around its Return (loan1's card is first).
+    Element bodyOf(int card) => find
+        .ancestor(of: find.widgetWithText(TextButton, 'Return').at(card), matching: find.byType(AnimatedSize))
+        .evaluate()
+        .first;
+    final second = bodyOf(1);
+
+    await ProviderScope.containerOf(tester.element(find.byType(LoansScreen)))
+        .read(loansControllerProvider.notifier)
+        .returnLoan('loan1');
+    await tester.pump();
+    expect(find.widgetWithText(TextButton, 'Return'), findsNWidgets(3));
+    expect(bodyOf(0), same(second), reason: 'the second card is now first, with the same body');
+    await tester.pumpAndSettle();
   });
 
   group('returning a book from My Loans with a report', () {
@@ -1026,15 +1060,23 @@ void main() {
       expect(tester.getTopLeft(find.text('Library notices')).dy, lessThan(tester.getTopLeft(find.text('On loan')).dy));
     });
 
-    testWidgets('an escalation uses the accent style', (tester) async {
+    testWidgets('an escalation uses the warning style', (tester) async {
       await _pumpLoans(tester, notices: MockNoticeRepository(notices: [
         _notice('n1', kind: NoticeKind.overdueEscalation, title: 'Formal overdue notice', body: 'Operating System Concepts is now 5 days overdue.'),
         _notice('n2'),
       ]));
 
-      expect(titleColour(tester, 'Formal overdue notice'), accent(tester));
-      // A reminder is drawn in the default colour.
+      final tokens = SmartLibTokens.of(tester.element(find.byType(LoansScreen)));
+      Card cardOf(String title) => tester.widget<Card>(find.ancestor(of: find.text(title), matching: find.byType(Card)).first);
+
+      // The title is the warning colour on a warning-container card, no longer the accent.
+      expect(titleColour(tester, 'Formal overdue notice'), tokens.warning);
+      expect(titleColour(tester, 'Formal overdue notice'), isNot(accent(tester)));
+      expect(cardOf('Formal overdue notice').color, tokens.warningContainer);
+      // A reminder is drawn in the default colours, on the theme's card.
+      expect(titleColour(tester, 'Overdue book reminder'), isNot(tokens.warning));
       expect(titleColour(tester, 'Overdue book reminder'), isNot(accent(tester)));
+      expect(cardOf('Overdue book reminder').color, isNull);
     });
 
     testWidgets('a notice of a kind this version does not know still shows its title and body', (tester) async {
@@ -1842,6 +1884,214 @@ void main() {
 
       expect(find.textContaining('Waiting for a librarian'), findsOneWidget);
       expect(loans.fetches, 2);
+    });
+  });
+
+  group('the redesigned layout', () {
+    // A phone-sized window under the real theme, with the text size and reduce-motion setting
+    // the test asks for, tall enough that every card is built.
+    Future<void> pumpRich(
+      WidgetTester tester, {
+      Size size = const Size(800, 4000),
+      double textScale = 1,
+      bool disableAnimations = false,
+      Brightness brightness = Brightness.light,
+      LoanRepository? loans,
+      MockFineRepository? fines,
+      MockNoticeRepository? notices,
+      MockBorrowRequestRepository? borrowRequests,
+      MockWaitlistRepository? waitlist,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: mockRepositoryOverrides(
+          loans: loans, fines: fines, notices: notices, borrowRequests: borrowRequests, waitlist: waitlist,
+        ),
+        child: MaterialApp(
+          theme: buildSmartLibTheme(brightness),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScale),
+              disableAnimations: disableAnimations,
+            ),
+            child: withToasts(context, child),
+          ),
+          home: const LoansScreen(),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    /// The light impacts sent to the platform, recorded until the test ends.
+    List<MethodCall> recordLightImpacts(WidgetTester tester) {
+      final impacts = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate' && call.arguments == 'HapticFeedbackType.lightImpact') impacts.add(call);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      return impacts;
+    }
+
+    Finder cardWith(String text) => find.ancestor(of: find.text(text), matching: find.byType(Card)).first;
+
+    testWidgets('Notices, Requests, Waitlist, On loan and Fines are headed by a SectionHeader; Fines carries the total', (tester) async {
+      await pumpRich(
+        tester,
+        notices: MockNoticeRepository(notices: [_notice('n1')]),
+        borrowRequests: MockBorrowRequestRepository(MockBookRepository(), requests: [_request('br-3', 'b12', 'Atomic Habits', BorrowRequestStatus.pending)]),
+        waitlist: MockWaitlistRepository(MockBookRepository(), reservations: const [
+          Reservation(id: 'res-b2', bookId: 'b2', status: ReservationStatus.waiting, queuePosition: 3),
+        ]),
+        fines: MockFineRepository(fines: [_fine('f1')]),
+      );
+
+      for (final title in ['Library notices', 'Requests', 'Waitlist', 'On loan', 'Fines']) {
+        expect(find.widgetWithText(SectionHeader, title), findsOneWidget, reason: title);
+      }
+      // "Outstanding: ₹X" is the Fines header's trailing text, in titleSmall.
+      final theme = Theme.of(tester.element(find.byType(LoansScreen)));
+      final total = find.descendant(of: find.widgetWithText(SectionHeader, 'Fines'), matching: find.text('Outstanding: ₹30'));
+      expect(total, findsOneWidget);
+      expect(tester.widget<Text>(total).style, theme.textTheme.titleSmall);
+      // And no other section carries it.
+      expect(find.text('Outstanding: ₹30'), findsOneWidget);
+    });
+
+    testWidgets('a loan card has a 40 x 56 cover, a titleMedium title, a bodySmall due line, and Renew and Return in one row', (tester) async {
+      await pumpRich(tester);
+      final theme = Theme.of(tester.element(find.byType(LoansScreen)));
+      final scheme = theme.colorScheme;
+
+      // The overdue loan (Computer Networks): its due line and its fine are in the error colour.
+      final overdue = cardWith('Computer Networks');
+      expect(tester.getSize(find.descendant(of: overdue, matching: find.byType(BookCover))), const Size(40, 56));
+      expect(tester.widget<Text>(find.descendant(of: overdue, matching: find.text('Computer Networks'))).style, theme.textTheme.titleMedium);
+      final due = tester.widget<Text>(find.descendant(of: overdue, matching: find.textContaining('Overdue — was due')));
+      expect(due.style?.fontSize, theme.textTheme.bodySmall!.fontSize);
+      expect(due.style?.color, scheme.error);
+      final fine = tester.widget<Text>(find.descendant(of: overdue, matching: find.text('Fine: ₹30.0 and counting')));
+      expect(fine.style?.fontSize, theme.textTheme.bodySmall!.fontSize);
+      expect(fine.style?.color, scheme.error);
+
+      // An ordinary loan's due line is the same size, but not an error.
+      final ordinary = cardWith('Introduction to Algorithms');
+      final dueOk = tester.widget<Text>(find.descendant(of: ordinary, matching: find.textContaining('Due ')));
+      expect(dueOk.style?.fontSize, theme.textTheme.bodySmall!.fontSize);
+      expect(dueOk.style?.color, isNot(scheme.error));
+
+      // The actions share one row, as today: Renew (outlined) and Return (text), each in an Expanded.
+      final renew = find.descendant(of: ordinary, matching: find.widgetWithText(OutlinedButton, 'Renew'));
+      final ret = find.descendant(of: ordinary, matching: find.widgetWithText(TextButton, 'Return'));
+      expect(renew, findsOneWidget);
+      expect(ret, findsOneWidget);
+      expect(tester.getTopLeft(renew).dy, tester.getTopLeft(ret).dy);
+      expect(tester.getSize(renew).width, tester.getSize(ret).width);
+      expect(find.ancestor(of: renew, matching: find.byType(Expanded)), findsWidgets);
+      expect(find.ancestor(of: ret, matching: find.byType(Expanded)), findsWidgets);
+    });
+
+    testWidgets('a renewed loan says so in the success colour', (tester) async {
+      await pumpRich(tester);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Renew').first);
+      await tester.pumpAndSettle();
+
+      final tokens = SmartLibTokens.of(tester.element(find.byType(LoansScreen)));
+      final renewed = find.textContaining('Renewed — now due');
+      expect(renewed, findsOneWidget);
+      expect(tester.widget<Text>(renewed).style?.color, tokens.success);
+    });
+
+    testWidgets("each loan card's body is in an AnimatedSize of the medium duration", (tester) async {
+      await pumpRich(tester);
+      final body = find.descendant(of: cardWith('Introduction to Algorithms'), matching: find.byType(AnimatedSize));
+      expect(body, findsOneWidget);
+      expect(tester.widget<AnimatedSize>(body).duration, Motion.medium);
+    });
+
+    testWidgets('with reduced motion the cards change size at once, and the covers arriving do not trip AnimatedSize', (tester) async {
+      // The book (and so the cover) of a loan arrives after the card's first frame: the card
+      // changes size, which an AnimatedSize with a zero duration asserts on in debug.
+      await pumpRich(tester, disableAnimations: true, fines: MockFineRepository(fines: [_fine('f1')]));
+
+      expect(find.byType(AnimatedSize), findsNothing);
+      expect(find.byType(BookCover), findsWidgets);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Renew').first);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Renewed — now due'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Renew gives a light impact and renews once', (tester) async {
+      final impacts = recordLightImpacts(tester);
+      final loans = _CountingRenewals();
+      await pumpRich(tester, loans: loans);
+      expect(impacts, isEmpty);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Renew').first);
+      await tester.pumpAndSettle();
+
+      expect(impacts, hasLength(1));
+      expect(loans.renewals, ['loan1']);
+      expect(find.textContaining('Renewed — now due'), findsOneWidget);
+
+      // A loan that cannot be renewed keeps its Renew off: no impact, no request.
+      final blocked = find.descendant(
+        of: cardWith('Renewal unavailable — 1 student is waiting for this title.'),
+        matching: find.widgetWithText(OutlinedButton, 'Renew'),
+      );
+      expect(tester.widget<OutlinedButton>(blocked).onPressed, isNull);
+      await tester.tap(blocked);
+      await tester.pumpAndSettle();
+      expect(impacts, hasLength(1));
+      expect(loans.renewals, ['loan1']);
+      await tester.pump(const Duration(seconds: 3));
+    });
+
+    testWidgets('My Loans at 360 px with 2.0 text renders without overflow', (tester) async {
+      const longTitle = 'A Very Long Title of a Book That Goes On and On and On';
+      for (final brightness in Brightness.values) {
+        await tester.pumpWidget(const SizedBox());
+        await pumpRich(
+          tester,
+          size: const Size(360, 9000),
+          textScale: 2,
+          brightness: brightness,
+          notices: MockNoticeRepository(notices: [
+            _notice('n1', kind: NoticeKind.overdueEscalation, title: 'Formal overdue notice', body: 'Operating System Concepts is now 5 days overdue. $longTitle'),
+            _notice('n2'),
+          ]),
+          borrowRequests: MockBorrowRequestRepository(MockBookRepository(), requests: [
+            _request('br-3', 'b12', 'Atomic Habits', BorrowRequestStatus.pending),
+            _request('br-4', 'b7', 'Sapiens', BorrowRequestStatus.declined, reason: 'We already have a copy on the shelf for you'),
+          ]),
+          waitlist: MockWaitlistRepository(MockBookRepository(), reservations: [
+            Reservation(id: 'res-b9', bookId: 'b9', status: ReservationStatus.held, claimExpiresAt: DateTime.now().add(const Duration(hours: 30))),
+            const Reservation(id: 'res-b2', bookId: 'b2', status: ReservationStatus.waiting, queuePosition: 3),
+          ]),
+          fines: MockFineRepository(fines: [
+            _fine('f1', item: longTitle),
+            _fine('f2', item: 'Sapiens', amount: 20, was: 30, status: FineStatus.adjusted, note: 'Lowered after a review of the scan log'),
+            _fine('f3', item: 'The Midnight Library', reason: FineReason.lost, amount: 300, status: FineStatus.paid),
+            _fine('f4', item: 'Atomic Habits', amount: 0, was: 40, status: FineStatus.waived, note: 'Medical leave'),
+            _fine('f5', item: 'Group Room 201', reason: FineReason.noShow, amount: 50, dispute: const FineDispute(status: DisputeStatus.open)),
+            _fine('f6', item: 'Deep Work', dispute: const FineDispute(status: DisputeStatus.upheld, note: 'The scan log shows it came back a day late.')),
+            _fine('f7', item: 'Clean Code', status: FineStatus.unknown),
+          ]),
+        );
+        // A renewed card as well: it carries one more line.
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Renew').first);
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('Renewed — now due'), findsOneWidget);
+        expect(find.text('Under review'), findsOneWidget);
+        expect(find.text('Formal overdue notice'), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: '$brightness');
+      }
     });
   });
 }

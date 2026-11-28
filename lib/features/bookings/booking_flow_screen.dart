@@ -3,11 +3,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/clock.dart';
+import '../../core/theme/dimens.dart';
+import '../../core/theme/smartlib_tokens.dart';
 import '../../core/time_format.dart';
+import '../../core/ui/breakpoints.dart';
+import '../../core/ui/haptics.dart';
 import '../../core/ui/ui_controller.dart';
 import '../../models/resource_booking.dart';
 import '../../widgets/empty_state.dart';
 import '../../widgets/error_state.dart';
+import '../../widgets/kit.dart';
 import 'booking_flow_controller.dart';
 import 'seat_map.dart';
 import 'seat_picker.dart';
@@ -37,17 +42,21 @@ class BookingFlowScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(title: const Text('Book a Resource')),
-      body: flow.step == BookingFlowStep.pick ? _buildPick(context, ref, flow, notifier) : _buildConfirm(context, ref, flow, notifier),
+      // A pushed screen, so it keeps its own centred column on a wide window.
+      body: ContentWidth(
+        child: flow.step == BookingFlowStep.pick ? _buildPick(context, ref, flow, notifier) : _buildConfirm(context, ref, flow, notifier),
+      ),
     );
   }
 
   Widget _buildPick(BuildContext context, WidgetRef ref, BookingFlowState flow, BookingFlowController notifier) {
     final resourcesAsync = ref.watch(bookingResourcesProvider);
     final now = ref.read(clockProvider)();
+    final gutter = pageGutter(context);
 
     return Column(children: [
       Padding(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.symmetric(horizontal: gutter, vertical: Space.s12),
         child: SegmentedButton<ResourceType>(
           segments: const [
             ButtonSegment(value: ResourceType.seat, label: Text('Seats')),
@@ -57,18 +66,19 @@ class BookingFlowScreen extends ConsumerWidget {
           onSelectionChanged: (s) => notifier.setType(s.first),
         ),
       ),
-      SizedBox(
-        height: 52,
-        child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 12), children: [
+      // As tall as its chips need: at a large text size the two-line labels grow, and a
+      // fixed height would clip them.
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: gutter),
+        child: Row(spacing: Space.s8, children: [
           for (var i = 0; i < 7; i++)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 4),
-              child: ChoiceChip(
-                key: Key('dateChip-$i'),
-                label: Column(children: [Text(_dateLabel(i)), Text(_dateSub(i), style: const TextStyle(fontSize: 10))]),
-                selected: flow.dateIndex == i,
-                onSelected: (_) => notifier.setDateIndex(i),
-              ),
+            ChoiceChip(
+              key: Key('dateChip-$i'),
+              showCheckmark: false,
+              label: Column(children: [Text(_dateLabel(i)), Text(_dateSub(i), style: const TextStyle(fontSize: 10))]),
+              selected: flow.dateIndex == i,
+              onSelected: selectionHapticValue((_) => notifier.setDateIndex(i)),
             ),
         ]),
       ),
@@ -95,24 +105,32 @@ class BookingFlowScreen extends ConsumerWidget {
                           onSeeTomorrow: () => notifier.setDateIndex(1),
                           onShowRooms: () => notifier.setType(ResourceType.room),
                         )
-                      : ListView.builder(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 90),
+                      : ListView.separated(
+                padding: EdgeInsets.fromLTRB(gutter, Space.s12, gutter, Space.s24),
                 itemCount: resources.length,
+                separatorBuilder: (context, i) => const SizedBox(height: Space.cardGap),
                 itemBuilder: (context, i) {
                   final r = resources[i];
-                  return Card(child: Padding(
-                    padding: const EdgeInsets.all(12),
+                  final scheme = Theme.of(context).colorScheme;
+                  return Card(margin: EdgeInsets.zero, child: Padding(
+                    padding: const EdgeInsets.all(Space.s16),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(r.name, style: Theme.of(context).textTheme.titleSmall),
-                      Wrap(spacing: 6, runSpacing: 6, children: [
+                      Text(r.name, style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: Space.s12),
+                      Wrap(spacing: Space.s8, runSpacing: Space.s8, children: [
                         for (final slot in kTimeSlots)
                           if (r.takenSlotsToday.contains(slot) || slotHasPassed(flow.dateIndex, slot, now: now))
-                            Chip(label: Text(slot), backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest)
+                            Chip(
+                              label: Text(slot),
+                              backgroundColor: scheme.surfaceContainer,
+                              labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant),
+                            )
                           else
                             ChoiceChip(
+                              showCheckmark: false,
                               label: Text(slot),
                               selected: flow.selectedResource?.id == r.id && flow.selectedSlot == slot,
-                              onSelected: (_) => notifier.pickSlot(r, slot),
+                              onSelected: selectionHapticValue((_) => notifier.pickSlot(r, slot)),
                             ),
                       ]),
                     ]),
@@ -124,12 +142,11 @@ class BookingFlowScreen extends ConsumerWidget {
       if (flow.type == ResourceType.seat && _seatPickStands(flow, resourcesAsync.value, now))
         _seatBar(context, flow, notifier)
       else if (flow.type == ResourceType.room && flow.selectedSlot != null)
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          child: Row(children: [
-            Expanded(child: Text('${flow.selectedResource?.name}\n${_dateLabel(flow.dateIndex)} · ${flow.selectedSlot}')),
-            FilledButton(onPressed: notifier.goToConfirm, child: const Text('Continue')),
-          ]),
+        _actionBar(
+          context,
+          key: const Key('roomBar'),
+          summary: Text('${flow.selectedResource?.name}\n${_dateLabel(flow.dateIndex)} · ${flow.selectedSlot}'),
+          onContinue: notifier.goToConfirm,
         ),
     ]);
   }
@@ -149,29 +166,53 @@ class BookingFlowScreen extends ConsumerWidget {
     return seat != null && isFreeAt(seat, slot);
   }
 
-  /// The Seats tab's bar once a desk is picked: "Reading Room A · Desk 14" over
-  /// "Today · 3:00 PM to 4:00 PM", and Continue to the confirm step.
-  Widget _seatBar(BuildContext context, BookingFlowState flow, BookingFlowController notifier) {
-    final theme = Theme.of(context);
+  /// The bar under the pick once something is picked: [summary] and Continue to the
+  /// confirm step. A bottom action bar: the surface colour under a hairline, 16 dp of
+  /// padding all round (and clear of a gesture bar), the whole width of the column.
+  ///
+  /// The summary is at the start and Continue at the end. A Wrap, not a Row, so a large
+  /// text size cannot overflow it: when the two do not fit side by side, Continue drops
+  /// to the next line and the summary wraps within the width instead of being squeezed.
+  Widget _actionBar(BuildContext context, {required Key key, required Widget summary, required VoidCallback onContinue}) {
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      key: const Key('seatBar'),
-      color: theme.colorScheme.surface,
+      key: key,
+      color: scheme.surface,
+      shape: Border(top: BorderSide(color: scheme.outlineVariant)),
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-                Text(_deskLine(flow.selectedResource!), style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.bold)),
-                Text('${_dateLabel(flow.dateIndex)} · ${_slotRange(flow)}'),
-              ]),
+          padding: const EdgeInsets.all(Space.s16),
+          child: SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Space.s12,
+              runSpacing: Space.s12,
+              children: [
+                summary,
+                FilledButton(onPressed: confirmHaptic(onContinue), child: const Text('Continue')),
+              ],
             ),
-            const SizedBox(width: 12),
-            FilledButton(onPressed: notifier.goToConfirm, child: const Text('Continue')),
-          ]),
+          ),
         ),
       ),
+    );
+  }
+
+  /// The Seats tab's bar once a desk is picked: "Reading Room A · Desk 14" over
+  /// "Today · 3:00 PM to 4:00 PM", and Continue to the confirm step.
+  Widget _seatBar(BuildContext context, BookingFlowState flow, BookingFlowController notifier) {
+    final textTheme = Theme.of(context).textTheme;
+    return _actionBar(
+      context,
+      key: const Key('seatBar'),
+      summary: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        Text(_deskLine(flow.selectedResource!), style: textTheme.titleSmall),
+        Text('${_dateLabel(flow.dateIndex)} · ${_slotRange(flow)}', style: textTheme.bodySmall),
+      ]),
+      onContinue: notifier.goToConfirm,
     );
   }
 
@@ -206,24 +247,32 @@ class BookingFlowScreen extends ConsumerWidget {
   }
 
   Widget _buildConfirm(BuildContext context, WidgetRef ref, BookingFlowState flow, BookingFlowController notifier) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final gutter = pageGutter(context);
     final result = flow.result;
     if (result != null) {
       final requested = result.status == BookingStatus.requested;
-      return Center(child: Padding(
-        padding: const EdgeInsets.all(32),
+      // Scrolls when a large text size makes the answer taller than the window.
+      return Center(child: SingleChildScrollView(child: Padding(
+        padding: const EdgeInsets.all(Space.s32),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(requested ? Icons.schedule : Icons.check_circle, size: 56),
-          const SizedBox(height: 10),
-          Text(requested ? 'Request sent' : 'Booked', style: Theme.of(context).textTheme.titleLarge),
-          Text('${flow.selectedResource?.name}, ${_dateLabel(flow.dateIndex)} · ${flow.selectedSlot}'),
+          Icon(
+            requested ? Icons.schedule : Icons.check_circle,
+            size: 56,
+            color: requested ? scheme.onSurfaceVariant : SmartLibTokens.of(context).success,
+          ),
+          const SizedBox(height: Space.s12),
+          Text(requested ? 'Request sent' : 'Booked', style: theme.textTheme.titleLarge),
+          Text('${flow.selectedResource?.name}, ${_dateLabel(flow.dateIndex)} · ${flow.selectedSlot}', textAlign: TextAlign.center),
           if (requested) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: Space.s8),
             Text(
               "We'll hold the slot until ${dayTimeLabel(result.expiresAt ?? result.startTime.add(kCheckInGracePeriod), now: ref.read(clockProvider)())}. Check My Bookings for the librarian's answer.",
               textAlign: TextAlign.center,
             ),
           ],
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.s16),
           FilledButton(
               onPressed: () {
                 notifier.reset();
@@ -231,25 +280,30 @@ class BookingFlowScreen extends ConsumerWidget {
               },
               child: const Text('View My Bookings')),
         ]),
-      ));
+      )));
     }
     if (flow.conflictAlternatives != null) {
-      return Padding(
-        padding: const EdgeInsets.all(20),
+      return SingleChildScrollView(
+        padding: EdgeInsets.symmetric(horizontal: gutter, vertical: Space.s24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('That slot was just taken', style: Theme.of(context).textTheme.titleMedium),
+          Text('That slot was just taken', style: theme.textTheme.titleMedium),
+          const SizedBox(height: Space.s4),
           if (flow.conflictAlternatives!.isEmpty)
             const Text('Nothing similar is free right now. Try another time or day.')
           else
             const Text("Someone booked it a moment before you confirmed. Here's what's still open:"),
-          const SizedBox(height: 12),
+          const SizedBox(height: Space.s12),
           for (final alt in flow.conflictAlternatives!)
-            Card(child: ListTile(
-              title: Text(alt.resourceName),
-              subtitle: Text('${_dateLabel(flow.dateIndex)} · ${alt.timeSlot}'),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => notifier.pickAlternative(alt),
-            )),
+            Card(
+              margin: const EdgeInsets.only(bottom: Space.cardGap),
+              clipBehavior: Clip.antiAlias,
+              child: ListTile(
+                title: Text(alt.resourceName),
+                subtitle: Text('${_dateLabel(flow.dateIndex)} · ${alt.timeSlot}'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => notifier.pickAlternative(alt),
+              ),
+            ),
           // Back to the map at the same time, without the refused desk. Rooms keep
           // their pick, as they always have.
           TextButton(
@@ -261,24 +315,27 @@ class BookingFlowScreen extends ConsumerWidget {
     }
     // Rooms wait for a librarian, so their confirm step asks rather than books.
     final room = flow.selectedResource?.type == ResourceType.room;
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(room ? 'Confirm your request' : 'Confirm your booking', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 12),
-        Card(child: Padding(
-          padding: const EdgeInsets.all(12),
+    return SingleChildScrollView(
+      padding: EdgeInsets.symmetric(horizontal: gutter, vertical: Space.s24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Text(room ? 'Confirm your request' : 'Confirm your booking', style: theme.textTheme.titleMedium),
+        const SizedBox(height: Space.s12),
+        Card(margin: EdgeInsets.zero, child: Padding(
+          padding: const EdgeInsets.all(Space.s16),
           child: Text('${flow.selectedResource?.name}\n${_dateLabel(flow.dateIndex)} · ${flow.selectedSlot}'),
         )),
-        const SizedBox(height: 12),
-        Text(room
-            ? 'A librarian approves room bookings. If none does before your 15-minute grace period ends, the request expires.'
-            : 'Check in within 15 minutes of your start time, or the slot is released automatically for someone else.'),
-        const SizedBox(height: 16),
+        const SizedBox(height: Space.s12),
+        Text(
+          room
+              ? 'A librarian approves room bookings. If none does before your 15-minute grace period ends, the request expires.'
+              : 'Check in within 15 minutes of your start time, or the slot is released automatically for someone else.',
+          style: theme.textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        const SizedBox(height: Space.s16),
         // A conflict is handled in the flow itself; any other refusal (say, the
         // slot passed while the user sat here) is reported as a toast.
         FilledButton(
-          onPressed: () => ref.read(uiControllerProvider.notifier).attempt(notifier.confirm),
+          onPressed: confirmHaptic(() => ref.read(uiControllerProvider.notifier).attempt(notifier.confirm)),
           child: Text(room ? 'Send request' : 'Confirm booking'),
         ),
         TextButton(onPressed: notifier.backToPicker, child: const Text('Change slot')),

@@ -1,7 +1,10 @@
 // test/features/bookings/seat_map_test.dart
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
 import 'package:smartlib_frontend/features/bookings/demo_seat_layout.dart';
 import 'package:smartlib_frontend/features/bookings/seat_map.dart';
+import 'package:smartlib_frontend/features/bookings/seat_map_view.dart';
 import 'package:smartlib_frontend/features/bookings/time_slots.dart';
 import 'package:smartlib_frontend/models/resource.dart';
 
@@ -222,6 +225,75 @@ void main() {
       expect((zones[0].rows, zones[0].columns, zones[0].desks.length, zones[0].front), (8, 12, 80, 'Windows'));
       expect((zones[1].rows, zones[1].columns, zones[1].desks.length, zones[1].front), (6, 9, 48, 'Entrance'));
       expect(unplacedSeats(demoSeats()), isEmpty);
+    });
+  });
+
+  group('desk colours', () {
+    // A one-row zone: the picked desk "7", a free one "8", a taken one "9" and an
+    // out-of-service one "10", at 3 PM.
+    Future<void> pumpZone(WidgetTester tester, Brightness brightness) async {
+      final seats = [
+        seat('pick', name: 'Desk 7', location: 'Annex', row: 1, column: 1),
+        seat('free', name: 'Desk 8', location: 'Annex', row: 1, column: 2),
+        seat('taken', name: 'Desk 9', location: 'Annex', row: 1, column: 3, taken: ['3:00 PM']),
+        seat('off', name: 'Desk 10', location: 'Annex', row: 1, column: 4, status: ResourceStatus.offline),
+      ];
+      // A fresh tree each time, so the theme does not animate from the previous one.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(MaterialApp(
+        theme: buildSmartLibTheme(brightness),
+        home: Scaffold(
+          body: SeatMapView(zone: zonesOf(seats).single, slot: '3:00 PM', pickedId: 'pick', onPick: (_) {}),
+        ),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    Finder desk(String id) => find.byKey(Key('desk-$id'));
+    Color? fillOf(WidgetTester tester, String id) => (tester
+            .widget<DecoratedBox>(find.descendant(of: desk(id), matching: find.byType(DecoratedBox)).first)
+            .decoration as BoxDecoration)
+        .color;
+    BorderSide borderOf(WidgetTester tester, String id) => ((tester
+            .widget<DecoratedBox>(find.descendant(of: desk(id), matching: find.byType(DecoratedBox)).first)
+            .decoration as BoxDecoration)
+        .border! as Border)
+        .top;
+    Color? labelOf(WidgetTester tester, String id, String label) =>
+        tester.widget<Text>(find.descendant(of: desk(id), matching: find.text(label))).style?.color;
+    // What draws a desk's hatching: the face's CustomPaint, whose painter strokes the lines.
+    RenderObject hatchOf(WidgetTester tester, String id) => tester.renderObject(find
+        .descendant(of: desk(id), matching: find.byWidgetPredicate((w) => w is CustomPaint && w.painter != null))
+        .first);
+
+    testWidgets('the chosen desk is copper with onPrimary text', (tester) async {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await pumpZone(tester, brightness);
+        final scheme = buildSmartLibTheme(brightness).colorScheme;
+        expect(fillOf(tester, 'pick'), scheme.primary, reason: '$brightness fill');
+        expect(borderOf(tester, 'pick').color, scheme.primary, reason: '$brightness border');
+        expect(labelOf(tester, 'pick', '7'), scheme.onPrimary, reason: '$brightness label');
+      }
+    });
+
+    testWidgets('free, taken and out-of-service desks read from the scheme in both themes', (tester) async {
+      for (final brightness in [Brightness.light, Brightness.dark]) {
+        await pumpZone(tester, brightness);
+        final scheme = buildSmartLibTheme(brightness).colorScheme;
+        // Free: a surface with an outline border.
+        expect(fillOf(tester, 'free'), scheme.surface, reason: '$brightness free');
+        expect(borderOf(tester, 'free').color, scheme.outline, reason: '$brightness free');
+        expect(labelOf(tester, 'free', '8'), scheme.onSurface, reason: '$brightness free');
+        // Taken: filled and muted.
+        expect(fillOf(tester, 'taken'), scheme.surfaceContainerHigh, reason: '$brightness taken');
+        expect(labelOf(tester, 'taken', '9'), scheme.onSurfaceVariant, reason: '$brightness taken');
+        // Out of service: hatched and bordered in the outline colour, so it reads as
+        // neither taken nor free (the hairline colour was too faint to tell it from taken).
+        expect(fillOf(tester, 'off'), scheme.surfaceContainerLow, reason: '$brightness offline');
+        expect(borderOf(tester, 'off').color, scheme.outline, reason: '$brightness offline');
+        expect(hatchOf(tester, 'off'), paints..line(color: scheme.outline), reason: '$brightness offline hatch');
+        expect(labelOf(tester, 'off', '10'), scheme.onSurfaceVariant, reason: '$brightness offline');
+      }
     });
   });
 

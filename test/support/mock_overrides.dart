@@ -6,11 +6,12 @@
 // reads the real platform keystore through the token store.
 //
 // Apply `mockRepositoryOverrides()` to every container in a test instead: it
-// pins all ten repositories to the `Mock*` test doubles and the token store
-// to memory. A function (not a const list) because each container needs its
+// pins all ten repositories to the `Mock*` test doubles, and the token store
+// and the theme-mode store to memory. A function (not a const list) because each container needs its
 // own fresh Mock instances -- sharing one across tests would leak state
 // between them.
 import 'package:smartlib_frontend/core/auth/token_store.dart';
+import 'package:smartlib_frontend/core/theme/theme_mode.dart';
 import 'package:smartlib_frontend/features/auth/auth_repository.dart';
 import 'package:smartlib_frontend/features/bookings/booking_repository.dart';
 import 'package:smartlib_frontend/features/borrow_requests/borrow_request_repository.dart';
@@ -21,6 +22,7 @@ import 'package:smartlib_frontend/features/notices/notice_repository.dart';
 import 'package:smartlib_frontend/features/profile/profile_repository.dart';
 import 'package:smartlib_frontend/features/recommendations/recommendation_repository.dart';
 import 'package:smartlib_frontend/features/waitlist/waitlist_repository.dart';
+import 'fake_theme_mode_store.dart';
 import 'fake_token_store.dart';
 
 /// Overrides all ten repository providers to (fresh, by default) mocks, and
@@ -49,6 +51,7 @@ mockRepositoryOverrides({
   FineRepository? fines,
   NoticeRepository? notices,
   TokenStore? tokens,
+  ThemeModeStore? themeMode,
 }) {
   return [
     authRepositoryProvider.overrideWith((ref) => auth ?? MockAuthRepository()),
@@ -82,5 +85,8 @@ mockRepositoryOverrides({
       ref.onDispose(store.dispose);
       return store;
     }),
+    // Memory instead of SharedPreferences, so no test reads or writes the real
+    // device storage. A store passed in belongs to the test.
+    themeModeStoreProvider.overrideWith((ref) => themeMode ?? InMemoryThemeModeStore()),
   ];
 }

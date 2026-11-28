@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import '../core/theme/smartlib_tokens.dart';
 
 class ReliabilityRing extends StatelessWidget {
   const ReliabilityRing({super.key, required this.fraction, required this.centerLabel, this.size = 120});
@@ -10,16 +9,16 @@ class ReliabilityRing extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = Theme.of(context).extension<SmartLibTokens>();
+    final scheme = Theme.of(context).colorScheme;
     return SizedBox(
       width: size, height: size,
       child: Stack(alignment: Alignment.center, children: [
         CustomPaint(
           size: Size(size, size),
-          painter: _RingPainter(
+          painter: ReliabilityRingPainter(
             fraction: fraction,
-            track: tokens?.neutral[300] ?? const Color(0xFFdcd3c4),
-            fill: tokens?.accent2[600] ?? const Color(0xFF728157),
+            track: scheme.surfaceContainerHigh,
+            fill: scheme.primary,
           ),
         ),
         Column(mainAxisSize: MainAxisSize.min, children: [
@@ -32,8 +31,10 @@ class ReliabilityRing extends StatelessWidget {
   }
 }
 
-class _RingPainter extends CustomPainter {
-  _RingPainter({required this.fraction, required this.track, required this.fill});
+/// The ring itself: a [track] circle with [fill] drawn over [fraction] of it, from the
+/// top, clockwise. Public so a test can read the colours it was given.
+class ReliabilityRingPainter extends CustomPainter {
+  ReliabilityRingPainter({required this.fraction, required this.track, required this.fill});
   final double fraction;
   final Color track;
   final Color fill;
@@ -49,5 +50,6 @@ class _RingPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _RingPainter oldDelegate) => oldDelegate.fraction != fraction;
+  bool shouldRepaint(covariant ReliabilityRingPainter oldDelegate) =>
+      oldDelegate.fraction != fraction || oldDelegate.track != track || oldDelegate.fill != fill;
 }

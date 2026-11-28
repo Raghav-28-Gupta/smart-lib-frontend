@@ -1,12 +1,15 @@
 //
-// Renders via showDialog(), not inline in the widget tree — an AlertDialog
-// placed directly in a Stack has no barrier and doesn't float centered, so it
-// would not actually behave like a dialog. This widget just listens and drives
-// the real dialog route; place one instance anywhere under the MaterialApp.
+// Renders via showActionPanel() (a bottom sheet on phones, a dialog on wide
+// screens), not inline in the widget tree — a panel placed directly in a Stack
+// has no barrier and doesn't float, so it would not actually behave like one.
+// This widget just listens and drives the real route; place one instance
+// anywhere under the MaterialApp.
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/return_report.dart';
 import '../../widgets/note_field.dart';
+import 'action_panel.dart';
+import 'haptics.dart';
 import 'ui_controller.dart';
 import 'ui_state.dart';
 
@@ -24,7 +27,7 @@ class _ConfirmDialogHostState extends ConsumerState<ConfirmDialogHost> {
     ref.listen(uiControllerProvider.select((s) => s.dialog), (prev, next) {
       if (next != null && !_open) {
         _open = true;
-        showDialog<void>(context: context, builder: (_) => _buildDialog(next)).then((_) {
+        showActionPanel<void>(context: context, builder: (_) => _buildDialog(next)).then((_) {
           _open = false;
           if (ref.read(uiControllerProvider).dialog != null) {
             ref.read(uiControllerProvider.notifier).closeDialog();
@@ -44,16 +47,16 @@ class _ConfirmDialogHostState extends ConsumerState<ConfirmDialogHost> {
       case DialogKind.returnLoan:
         return _ReturnDialog(onCancel: notifier.closeDialog, onReturn: notifier.confirmReturnLoan);
       case DialogKind.cancelBooking:
-        return AlertDialog(
+        return ActionPanel(
           title: const Text('Cancel this booking?'),
           content: const Text("This can't be undone."),
           actions: [
             TextButton(onPressed: notifier.closeDialog, child: const Text('Keep it')),
-            FilledButton(onPressed: notifier.confirmDialog, child: const Text('Cancel booking')),
+            FilledButton(onPressed: confirmHaptic(notifier.confirmDialog), child: const Text('Cancel booking')),
           ],
         );
       case DialogKind.reliabilityInfo:
-        return AlertDialog(
+        return ActionPanel(
           title: const Text('How reliability works'),
           content: const Text(
             "Reliability reflects your recent booking history. It goes down after a missed "
@@ -123,9 +126,8 @@ class _ReturnDialogState extends State<_ReturnDialog> {
   @override
   Widget build(BuildContext context) {
     final category = _category;
-    return AlertDialog(
+    return ActionPanel(
       title: const Text('Return this book?'),
-      scrollable: true,
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -164,7 +166,7 @@ class _ReturnDialogState extends State<_ReturnDialog> {
       ),
       actions: [
         TextButton(onPressed: widget.onCancel, child: const Text('Cancel')),
-        FilledButton(onPressed: _valid ? _return : null, child: const Text('Return')),
+        FilledButton(onPressed: confirmHaptic(_valid ? _return : null), child: const Text('Return')),
       ],
     );
   }

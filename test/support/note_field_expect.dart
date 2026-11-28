@@ -9,8 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 /// The words under a note field that is over the limit, as well as its red counter.
 const noteTooLongMessage = 'At most 300 characters';
 
-/// Expects the [textField] (a multi-line note) to draw a modest rounded rectangle, not
-/// the 999 px pill the theme gives single-line fields. A pill on a multi-line field
+/// Expects the [textField] (a multi-line note) to draw a modest rounded rectangle (radius
+/// 12, the radius the app theme gives every field), never a pill. A pill on a multi-line field
 /// scales its corners to half its height (about 88 px on a 176 px field) and the
 /// floating label's gap then removes the top edge. Reads the decoration the field
 /// really draws, after the theme is merged in.

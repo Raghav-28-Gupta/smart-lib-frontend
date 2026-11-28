@@ -116,6 +116,20 @@ importing it breaks the web build. Use `kIsWeb` / `defaultTargetPlatform` from
 
 The backend sends permissive CORS headers, so web needs no proxy.
 
+## Look and feel
+
+The "Reading Room" look is warm stone surfaces with one copper accent, Fraunces
+headings over Inter, in a light and a dark theme. It all lives in `lib/core/theme/`:
+the two colour schemes and `buildSmartLibTheme()` (`smartlib_theme.dart`),
+`SmartLibTokens` for what a `ColorScheme` has no role for (`smartlib_tokens.dart`),
+`Radii` and `Space` (`dimens.dart`), and the `Motion` durations and curves
+(`motion.dart`). Screens take every colour from the scheme or the tokens, never a hex value.
+
+- **System / Light / Dark** is chosen under *Appearance* on Profile and remembered on the device with `shared_preferences`, under `smartlib.themeMode`.
+- **One breakpoint, 840 dp.** Below it: the bottom navigation bar and bottom sheets. At or above it: a side rail, centred dialogs, and content in a column of at most 720 dp.
+- **The fonts are bundled** under `assets/fonts` (nothing is fetched at run time), with their SIL OFL licences, which `main()` registers.
+- **Every visible string is pinned by tests**, so a restyle must keep the text and the screen-reader labels exactly. `test/dark_smoke_test.dart` builds every routed screen in the dark theme.
+
 ## Tests
 
 ```bash
@@ -309,8 +323,8 @@ lib/
 │   ├── auth/token_store.dart  # in-memory token + secure-storage persistence
 │   ├── clock.dart             # injectable "now" for tests
 │   ├── time_format.dart
-│   ├── router/app_router.dart # splash → login/home redirects, tab shell
-│   ├── theme/                 # tokens + ThemeData
+│   ├── router/                # app_router.dart: splash → login/home redirects; app_shell.dart: tab shell
+│   ├── theme/                 # tokens + ThemeData + theme-mode choice
 │   └── ui/                    # confirm dialogs, toasts, UiController.attempt()
 ├── models/                    # json_serializable models (+ committed *.g.dart)
 ├── widgets/                   # shared widgets (covers, skeletons, empty/error states, the note field)
@@ -429,7 +443,7 @@ tool/capture_fixtures.dart     # refreshes test/fixtures from a live backend
   tab (nothing is pushed). A section with none of its kinds shows nothing, and an
   older app shows every kind on My Loans. Seats get no reminder email, so this
   section is their only reminder; rooms also get one by email. Each shows its title, text and date, and a formal
-  overdue notice is drawn in the accent colour. The section is absent when there
+  overdue notice is drawn in the warning colours. The section is absent when there
   are none, while they load and when they can't be loaded (no error is shown; the
   next time you open My Loans asks again). Like the loans and the fines, they are
   re-checked quietly each time the tab is selected (a failed re-check keeps what

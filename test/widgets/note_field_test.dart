@@ -1,6 +1,7 @@
 // test/widgets/note_field_test.dart
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartlib_frontend/core/theme/dimens.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
 import 'package:smartlib_frontend/widgets/note_field.dart';
 import '../support/note_field_expect.dart';
@@ -172,7 +173,7 @@ void main() {
       expect(field.maxLines, greaterThanOrEqualTo(field.minLines!));
     });
 
-    testWidgets('draws a rounded rectangle under the app theme, not the theme\'s pill', (tester) async {
+    testWidgets('draws a rounded rectangle under the app theme, not a pill', (tester) async {
       await _pump(tester);
       expectNoteFieldIsNotAPill(tester, find.byType(TextField));
       await _type(tester, 'a long note ' * 20);
@@ -193,12 +194,12 @@ void main() {
     });
   });
 
-  testWidgets('a single-line field keeps the theme\'s pill: only the note field is reshaped', (tester) async {
+  testWidgets('a single-line field takes the theme\'s radius 12, the same as the note field', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: buildSmartLibTheme(),
       home: const Scaffold(body: Padding(padding: EdgeInsets.all(16), child: TextField(decoration: InputDecoration(labelText: 'Email')))),
     ));
     final border = tester.widget<InputDecorator>(find.byType(InputDecorator)).decoration.border! as OutlineInputBorder;
-    expect(border.borderRadius.resolve(TextDirection.ltr).topLeft.x, 999);
+    expect(border.borderRadius.resolve(TextDirection.ltr).topLeft.x, Radii.md);
   });
 }

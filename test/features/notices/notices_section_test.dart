@@ -7,9 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
+import 'package:smartlib_frontend/core/theme/smartlib_tokens.dart';
 import 'package:smartlib_frontend/features/notices/notice_repository.dart';
 import 'package:smartlib_frontend/features/notices/notices_section.dart';
 import 'package:smartlib_frontend/models/notice.dart';
+import 'package:smartlib_frontend/widgets/kit.dart';
 import '../../support/mock_overrides.dart';
 
 // One notice per kind, each with its own words, newest first as the server lists them.
@@ -116,5 +118,67 @@ void main() {
     expect(title.style?.color, isNull);
     expect(find.textContaining("You didn't check in to Group Room 201 (Thu, Oct 22, 2–3 PM)"), findsOneWidget);
     expect(find.text('${yesterday.day} ${const ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][yesterday.month - 1]} ${yesterday.year}'), findsOneWidget);
+  });
+
+  group('the redesigned notice cards', () {
+    Card cardOf(WidgetTester tester, String title) =>
+        tester.widget<Card>(find.ancestor(of: find.text(title), matching: find.byType(Card)));
+
+    testWidgets('the heading is a SectionHeader, and each notice is one Card', (tester) async {
+      await _pump(tester, loanNoticeKinds, _everyKind());
+      expect(find.widgetWithText(SectionHeader, 'Library notices'), findsOneWidget);
+      expect(find.byType(Card), findsNWidgets(loanNoticeKinds.length));
+    });
+
+    testWidgets('an escalation is a warning-container card with a warning title; every other kind keeps the theme card', (tester) async {
+      await _pump(tester, loanNoticeKinds, _everyKind());
+      final tokens = SmartLibTokens.of(tester.element(find.byType(NoticesSection)));
+
+      final escalation = tester.widget<Text>(find.text('Title of overdueEscalation'));
+      expect(escalation.style?.color, tokens.warning);
+      expect(escalation.style?.fontWeight, FontWeight.bold);
+      expect(cardOf(tester, 'Title of overdueEscalation').color, tokens.warningContainer);
+
+      for (final kind in loanNoticeKinds.where((k) => k != NoticeKind.overdueEscalation)) {
+        final title = 'Title of ${kind.name}';
+        expect(tester.widget<Text>(find.text(title)).style?.color, isNull, reason: '$kind');
+        expect(cardOf(tester, title).color, isNull, reason: '$kind');
+      }
+    });
+
+    testWidgets('in dark the escalation takes the dark warning colours', (tester) async {
+      await tester.pumpWidget(ProviderScope(
+        overrides: mockRepositoryOverrides(notices: MockNoticeRepository(notices: _everyKind())),
+        child: MaterialApp(
+          theme: buildSmartLibTheme(Brightness.dark),
+          home: const Scaffold(body: SingleChildScrollView(child: NoticesSection(kinds: {NoticeKind.overdueEscalation}))),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(cardOf(tester, 'Title of overdueEscalation').color, SmartLibTokens.dark.warningContainer);
+      expect(tester.widget<Text>(find.text('Title of overdueEscalation')).style?.color, SmartLibTokens.dark.warning);
+    });
+
+    testWidgets('at 320 px wide with 2.0 text the notices render without overflow', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 4000);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ProviderScope(
+        overrides: mockRepositoryOverrides(notices: MockNoticeRepository(notices: _everyKind())),
+        child: MaterialApp(
+          theme: buildSmartLibTheme(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+            child: child!,
+          ),
+          home: Scaffold(body: SingleChildScrollView(padding: const EdgeInsets.all(16), child: NoticesSection(kinds: loanNoticeKinds))),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(Card), findsNWidgets(loanNoticeKinds.length));
+      expect(tester.takeException(), isNull);
+    });
   });
 }
