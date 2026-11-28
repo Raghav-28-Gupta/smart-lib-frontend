@@ -50,8 +50,27 @@ class PrefsThemeModeStore implements ThemeModeStore {
 
 final themeModeStoreProvider = Provider<ThemeModeStore>((ref) => PrefsThemeModeStore());
 
-/// The current choice. Starts on System, since storage is asynchronous, and
-/// takes the stored choice when it arrives.
+/// The stored choice as `main()` read it before the first frame, or null when
+/// it was not read in time. With it, the app opens in the right theme instead
+/// of opening on System and cross-fading once the choice loads.
+final launchThemeModeProvider = Provider<ThemeMode?>((ref) => null);
+
+/// Reads the stored choice for [launchThemeModeProvider]. Never throws, and
+/// never holds the launch for longer than [timeout]: a store that fails or is
+/// slower gives null, and the app then starts on System and loads it later.
+Future<ThemeMode?> readThemeModeForLaunch(ThemeModeStore store,
+    {Duration timeout = const Duration(milliseconds: 500)}) async {
+  try {
+    return await store.read().timeout(timeout);
+  } catch (e) {
+    debugPrint('ThemeModeStore: no stored choice before launch: $e');
+    return null;
+  }
+}
+
+/// The current choice. Starts on the choice read before launch when there is
+/// one; otherwise starts on System, since storage is asynchronous, and takes
+/// the stored choice when it arrives.
 class ThemeModeController extends Notifier<ThemeMode> {
   // Bumped on every build and every choice. A stored value is applied only if
   // this is still what it was when its read began, so a choice made while the
@@ -60,6 +79,11 @@ class ThemeModeController extends Notifier<ThemeMode> {
 
   @override
   ThemeMode build() {
+    final launch = ref.read(launchThemeModeProvider);
+    if (launch != null) {
+      _version++;
+      return launch;
+    }
     _load(ref.read(themeModeStoreProvider), ++_version);
     return ThemeMode.system;
   }

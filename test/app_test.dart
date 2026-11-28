@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
+import 'package:smartlib_frontend/core/theme/theme_mode.dart';
 import 'package:smartlib_frontend/core/ui/toast_overlay.dart';
 import 'package:smartlib_frontend/core/ui/ui_controller.dart';
 import 'package:smartlib_frontend/main.dart';
@@ -35,6 +36,20 @@ Future<ProviderContainer> _pumpApp(
 Finder _toastBox(String message) => find.ancestor(of: find.text(message), matching: find.byType(Material)).first;
 
 void main() {
+  testWidgets('with Dark stored on a light device, the very first frame is already dark', (tester) async {
+    final container = ProviderContainer(overrides: [
+      ...mockRepositoryOverrides(themeMode: InMemoryThemeModeStore(ThemeMode.dark)),
+      launchThemeModeProvider.overrideWithValue(ThemeMode.dark),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(container: container, child: const SmartLibApp()));
+
+    // One frame, no settling: what the student sees at launch.
+    expect(tester.platformDispatcher.platformBrightness, Brightness.light);
+    expect(Theme.of(tester.element(find.byType(Navigator).first)).brightness, Brightness.dark);
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('toasts show on screens outside the tab shell', (tester) async {
     // The book detail and booking flow screens are pushed over the shell, so
     // a toast host inside the shell would sit underneath them. The login

@@ -64,6 +64,46 @@ void main() {
     expect(find.text('Clear search'), findsOneWidget);
   });
 
+  testWidgets('Clear search empties the field and brings every book back', (tester) async {
+    await tester.pumpWidget(ProviderScope(
+      overrides: mockRepositoryOverrides(),
+      child: MaterialApp(theme: buildSmartLibTheme(), home: const SearchScreen()),
+    ));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'nonexistent book title');
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Clear search'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('12 results'), findsOneWidget);
+    // The field no longer holds the old text: its hint shows again.
+    expect(find.text('nonexistent book title'), findsNothing);
+    expect(find.text('Title or author'), findsOneWidget);
+  });
+
+  testWidgets('the field still shows the query the results are filtered by after leaving Search and coming back', (tester) async {
+    // Tabs are a plain ShellRoute, so going to another tab disposes Search and a
+    // return builds it fresh, while the query itself lives on in its provider.
+    final router = GoRouter(routes: [
+      GoRoute(path: '/', builder: (_, __) => const SearchScreen()),
+      GoRoute(path: '/other', builder: (_, __) => const Scaffold(body: Text('other'))),
+    ]);
+    await tester.pumpWidget(_routedSearch(router));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'nonexistent book title');
+    await tester.pumpAndSettle();
+
+    router.go('/other');
+    await tester.pumpAndSettle();
+    router.go('/');
+    await tester.pumpAndSettle();
+
+    expect(find.text('No results'), findsOneWidget);
+    expect(find.text('nonexistent book title'), findsOneWidget,
+        reason: 'the field shows the query that is filtering the list');
+  });
+
   testWidgets('choosing a genre chip sends a selection click, and still filters by it', (tester) async {
     final haptics = <String>[];
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {

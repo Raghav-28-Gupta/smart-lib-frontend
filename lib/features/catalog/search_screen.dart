@@ -14,11 +14,34 @@ import '../../widgets/pressable.dart';
 import 'book_repository.dart';
 import 'catalog_providers.dart';
 
-class SearchScreen extends ConsumerWidget {
+class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SearchScreen> createState() => _SearchScreenState();
+}
+
+/// The field mirrors [searchQueryProvider], which outlives this screen: a tab
+/// switch disposes Search but keeps the query, so the field starts from it, and
+/// "Clear search" empties the provider, so the field follows it.
+class _SearchScreenState extends ConsumerState<SearchScreen> {
+  late final TextEditingController _queryField =
+      TextEditingController(text: ref.read(searchQueryProvider));
+
+  @override
+  void dispose() {
+    _queryField.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen<String>(searchQueryProvider, (_, next) {
+      if (_queryField.text != next) {
+        _queryField.value = TextEditingValue(
+            text: next, selection: TextSelection.collapsed(offset: next.length));
+      }
+    });
     final results = ref.watch(searchResultsProvider);
     final activeGenre = ref.watch(activeGenreProvider);
     final query = ref.watch(searchQueryProvider);
@@ -32,6 +55,7 @@ class SearchScreen extends ConsumerWidget {
           Padding(
             padding: EdgeInsets.fromLTRB(gutter, Space.s8, gutter, Space.s12),
             child: TextField(
+              controller: _queryField,
               decoration: const InputDecoration(
                   prefixIcon: Icon(Icons.search), hintText: 'Title or author'),
               onChanged: (v) =>

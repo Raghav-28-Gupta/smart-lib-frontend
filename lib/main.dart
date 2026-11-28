@@ -8,9 +8,15 @@ import 'core/theme/smartlib_theme.dart';
 import 'core/theme/theme_mode.dart';
 import 'core/ui/toast_overlay.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
-  runApp(const ProviderScope(child: SmartLibApp()));
+  // Read before the first frame, so a stored Dark on a light device opens dark.
+  final launchThemeMode = await readThemeModeForLaunch(PrefsThemeModeStore());
+  runApp(ProviderScope(
+    overrides: [launchThemeModeProvider.overrideWithValue(launchThemeMode)],
+    child: const SmartLibApp(),
+  ));
 }
 
 /// Adds the licences of the two bundled typefaces to the licence page. The SIL Open

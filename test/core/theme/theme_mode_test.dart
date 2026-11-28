@@ -48,6 +48,25 @@ void main() {
     expect(container.read(themeModeProvider), ThemeMode.dark);
   });
 
+  test('starts on the choice read before launch, and no later read replaces it', () async {
+    // The store now says Light, so a second read would show up as Light.
+    final container = ProviderContainer(overrides: [
+      ...mockRepositoryOverrides(themeMode: InMemoryThemeModeStore(ThemeMode.light)),
+      launchThemeModeProvider.overrideWithValue(ThemeMode.dark),
+    ]);
+    addTearDown(container.dispose);
+    expect(container.read(themeModeProvider), ThemeMode.dark, reason: 'the first frame already has it');
+    await pumpEventQueue();
+    expect(container.read(themeModeProvider), ThemeMode.dark);
+  });
+
+  test('readThemeModeForLaunch gives the stored choice, or null when the store fails or is too slow', () async {
+    expect(await readThemeModeForLaunch(InMemoryThemeModeStore(ThemeMode.dark)), ThemeMode.dark);
+    expect(await readThemeModeForLaunch(_ThrowingThemeModeStore()), isNull);
+    final slow = InMemoryThemeModeStore(ThemeMode.dark)..readDelay = Completer<void>();
+    expect(await readThemeModeForLaunch(slow, timeout: const Duration(milliseconds: 10)), isNull);
+  });
+
   test('choosing a mode updates the state at once, then writes it', () async {
     final store = InMemoryThemeModeStore();
     final container = _container(store);

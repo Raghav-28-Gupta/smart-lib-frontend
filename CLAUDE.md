@@ -13,6 +13,7 @@ Librarian/admin tools are a separate planned web console, not part of this app.
 - **Routing**: GoRouter (`go_router: ^17.5.0`)
 - **Serialization**: `json_serializable` + `build_runner` (generated `*.g.dart` committed)
 - **Session storage**: `flutter_secure_storage`
+- **Preferences**: `shared_preferences` (the System / Light / Dark theme switch)
 
 ---
 
@@ -162,7 +163,7 @@ flutter run -d chrome --web-port 8080 | -d windows | -d <android-device>
   `GET /notices/me`: `Notice { id, kind, title, body, createdAt }`, the last 7 days,
   at most 20, newest first) sits above Requests: each notice's title in bold, its
   body and its date (`20 Nov 2026`, as the fines), a `NoticeKind.overdueEscalation`
-  in the accent colour (`colorScheme.primary`). A `NoticeKind.unknown` still shows its
+  in the warning style (`SmartLibTokens.warning` on `warningContainer`). A `NoticeKind.unknown` still shows its
   title and body. Notices are secondary, so the section is **absent** when there are
   none, while they load and when they fail to load (no error text and no Retry; the
   next open asks again). `NoticesController` follows the fines' rules (keyed on the
@@ -189,10 +190,9 @@ flutter run -d chrome --web-port 8080 | -d windows | -d <android-device>
   Flutter's `maxLength` does, which would let a long Hindi or emoji note through to a
   400. So the field has no `maxLength` and never cuts what the student typed; it shows its
   own `n/300` counter and, over the limit, the counter in the error colour and the
-  `errorText` "At most 300 characters", with the dialog's button off. It also draws a
-  rounded rectangle (the theme's own outline, radius `radiusMd`) instead of the theme's
-  999 px pill, which is for single-line fields: on a multi-line field the pill scales to
-  half the field's height and the floating label's gap eats the top edge. A blank note is
+  `errorText` "At most 300 characters", with the dialog's button off. It draws the
+  theme's rounded rectangle (radius `Radii.md`, 12); the reshape is kept so a bare
+  `MaterialApp` in a test gets the same shape. A blank note is
   sent as no note, never as an empty string.
   `UiController.confirmReturnLoan(report)` replaces `confirmDialog()` for this dialog
   (the other dialogs still use `confirmDialog()`): it closes the dialog, then runs
@@ -389,7 +389,7 @@ lib/
 │   ├── api_exception.dart
 │   ├── auth/token_store.dart  # leaf ChangeNotifier holding the token
 │   ├── clock.dart · time_format.dart
-│   ├── router/app_router.dart # /splash → /login | /home; tab shell
+│   ├── router/                # app_router.dart: /splash → /login | /home; app_shell.dart: tab shell
 │   ├── theme/                 # SmartLibTokens + ThemeData
 │   └── ui/                    # UiController, confirm dialogs, toasts
 ├── models/                    # json_serializable models + *.g.dart
