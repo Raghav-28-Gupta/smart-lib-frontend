@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:smartlib_frontend/core/router/app_router.dart';
 import 'package:smartlib_frontend/core/theme/smartlib_theme.dart';
+import 'package:smartlib_frontend/features/auth/auth_layout.dart';
 import 'package:smartlib_frontend/features/auth/auth_screen.dart';
+import 'package:smartlib_frontend/features/auth/forgot_password_screen.dart';
 import '../../support/contrast.dart';
 import '../../support/mock_overrides.dart';
 
@@ -131,6 +134,157 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(FilledButton, 'Create account'), findsOneWidget);
     });
+  });
+
+  group('the Forgot password? link', () {
+    // The real router, logged out, so the link's push goes through the app's routes.
+    Future<ProviderContainer> pumpLogin(WidgetTester tester) async {
+      _size(tester, 800, 900);
+      final container = ProviderContainer(overrides: mockRepositoryOverrides());
+      addTearDown(container.dispose);
+      await tester.pumpWidget(UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp.router(
+          theme: buildSmartLibTheme(),
+          routerConfig: container.read(routerProvider),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    String forgotField(WidgetTester tester) =>
+        tester.widget<TextField>(find.descendant(of: find.byType(ForgotPasswordScreen), matching: find.byType(TextField))).controller!.text;
+
+    testWidgets('Forgot password? opens the forgot screen with the typed email', (tester) async {
+      final container = await pumpLogin(tester);
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+
+      // Spaces around the typed email are trimmed on the way over.
+      await tester.enterText(find.byType(TextField).first, '  a@thapar.edu ');
+      await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+      expect(forgotField(tester), 'a@thapar.edu');
+      // The email travels in `extra`, never in the URL: not in the page's own
+      // location, and not in the address bar (which a push leaves on /login).
+      final router = container.read(routerProvider);
+      expect(router.state.uri.toString(), '/forgot-password');
+      expect(router.routeInformationProvider.value.uri.toString(), isNot(contains('thapar')));
+
+      // It was pushed, so going back returns to login with its fields as they were.
+      container.read(routerProvider).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(find.byType(AuthScreen), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField).first).controller!.text, '  a@thapar.edu ');
+    });
+
+    testWidgets('with nothing typed it opens the forgot screen empty', (tester) async {
+      await pumpLogin(tester);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+      expect(forgotField(tester), '');
+    });
+
+    testWidgets('sits at the end of its row, between the password field and Log in', (tester) async {
+      await pumpLogin(tester);
+
+      final link = find.widgetWithText(TextButton, 'Forgot password?');
+      final password = find.byType(TextField).at(1);
+      final logIn = find.widgetWithText(FilledButton, 'Log in');
+      expect(tester.getTopLeft(link).dy, greaterThanOrEqualTo(tester.getBottomLeft(password).dy));
+      expect(tester.getBottomLeft(link).dy, lessThanOrEqualTo(tester.getTopLeft(logIn).dy));
+      expect(tester.getTopRight(link).dx, tester.getTopRight(password).dx);
+      // Only the login form has it.
+      await tester.tap(find.text('Create account').first);
+      await tester.pumpAndSettle();
+      expect(link, findsNothing);
+    });
+
+    String loginField(WidgetTester tester) => tester.widget<TextField>(find.byType(TextField).first).controller!.text;
+
+    testWidgets('Back to log in returns to the login screen with the typed email', (tester) async {
+      final container = await pumpLogin(tester);
+      final router = container.read(routerProvider);
+
+      // From the form.
+      await tester.enterText(find.byType(TextField).first, 'a@thapar.edu');
+      await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Back to log in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(find.byType(AuthScreen), findsOneWidget);
+      expect(loginField(tester), 'a@thapar.edu');
+      expect(router.state.uri.toString(), '/login');
+
+      // And from the sent view.
+      await tester.tap(find.widgetWithText(TextButton, 'Forgot password?'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Send link'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Back to log in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(find.byType(AuthScreen), findsOneWidget);
+      expect(loginField(tester), 'a@thapar.edu');
+      expect(router.state.uri.toString(), '/login');
+    });
+
+    testWidgets('Back to log in pops the page: the push that opened it completes', (tester) async {
+      final container = await pumpLogin(tester);
+      final router = container.read(routerProvider);
+      var closed = false;
+      router.push<void>('/forgot-password').then((_) => closed = true);
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+      expect(closed, isFalse);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Back to log in'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AuthScreen), findsOneWidget);
+      expect(closed, isTrue);
+    });
+
+    testWidgets('opened directly, with nothing under it, Back to log in still reaches the login screen', (tester) async {
+      final container = await pumpLogin(tester);
+      final router = container.read(routerProvider);
+
+      router.go('/forgot-password');
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsOneWidget);
+      expect(router.canPop(), isFalse);
+      await tester.tap(find.widgetWithText(TextButton, 'Back to log in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(find.byType(AuthScreen), findsOneWidget);
+      expect(router.state.uri.toString(), '/login');
+
+      // The same after sending.
+      router.go('/forgot-password', extra: 'a@thapar.edu');
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Send link'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Back to log in'));
+      await tester.pumpAndSettle();
+      expect(find.byType(ForgotPasswordScreen), findsNothing);
+      expect(find.byType(AuthScreen), findsOneWidget);
+      expect(router.state.uri.toString(), '/login');
+    });
+  });
+
+  testWidgets('the login validation message is the shared AuthErrorBanner', (tester) async {
+    await tester.pumpWidget(_app());
+    expect(find.byType(AuthErrorBanner), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Log in'));
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: find.byType(AuthErrorBanner), matching: find.text('Enter your email and password.')), findsOneWidget);
   });
 }
 

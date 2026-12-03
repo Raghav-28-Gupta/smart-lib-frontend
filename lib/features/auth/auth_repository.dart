@@ -12,6 +12,15 @@ class AuthException implements Exception {
   final String message;
 }
 
+/// The server refused a password-reset link: it is bad, expired or already
+/// used. Thrown only by [AuthRepository.resetPassword], for a 400 that is not a
+/// field validation error. The page that gets it offers to ask for a new link.
+class ResetLinkRefused implements Exception {
+  ResetLinkRefused(this.message);
+
+  final String message;
+}
+
 abstract class AuthRepository {
   Future<AppUser> login(String email, String password);
   Future<AppUser> register(String name, String email, String password);
@@ -21,6 +30,16 @@ abstract class AuthRepository {
   /// caller decides whether a 401 and a network error mean different things
   /// (they do).
   Future<AppUser> me();
+
+  /// Asks the server to email a reset link. Answers the server's `message`,
+  /// which is the same whether or not an account uses that email. Any failure
+  /// is an [AuthException].
+  Future<String> requestPasswordReset(String email);
+
+  /// Sets a new password from an emailed link's [token]. Answers the server's
+  /// `message`. A refused link is a [ResetLinkRefused]; any other failure is an
+  /// [AuthException]. Neither this nor [requestPasswordReset] logs anyone in.
+  Future<String> resetPassword(String token, String password);
 }
 
 class HttpAuthRepository implements AuthRepository {
@@ -28,6 +47,12 @@ class HttpAuthRepository implements AuthRepository {
 
   final Dio _dio;
   final TokenStore _tokens;
+
+  /// How long the two reset calls wait. The backend sleeps when idle and can
+  /// take about a minute to wake, which the client's 5 seconds would cut off.
+  /// Both timeouts are raised: on web the adapter waits for the response
+  /// headers under `connectTimeout`.
+  static const _waking = Duration(seconds: 60);
 
   @override
   Future<AppUser> login(String email, String password) =>
@@ -46,6 +71,44 @@ class HttpAuthRepository implements AuthRepository {
   Future<AppUser> me() async {
     final res = await guardApi(() => _dio.get<Map<String, dynamic>>('/auth/me'));
     return AppUser.fromJson(res.data!);
+  }
+
+  @override
+  Future<String> requestPasswordReset(String email) async {
+    try {
+      return await _postForMessage('/auth/forgot-password', {'email': email});
+    } on ApiException catch (e) {
+      throw AuthException(_formMessage(e, null));
+    }
+  }
+
+  @override
+  Future<String> resetPassword(String token, String password) async {
+    try {
+      return await _postForMessage('/auth/reset-password', {'token': token, 'password': password});
+    } on ApiException catch (e) {
+      // A validation failure (a short password) carries `fieldErrors`; a 400
+      // without them is the server refusing the link itself.
+      if (e.statusCode == 400 && !_hasFieldErrors(e)) throw ResetLinkRefused(e.message);
+      throw AuthException(_formMessage(e, null));
+    }
+  }
+
+  /// POSTs [body] and answers the response's `message`. No session is read or
+  /// saved: neither reset route checks one, so the token the interceptor
+  /// attaches is ignored.
+  Future<String> _postForMessage(String path, Map<String, String> body) async {
+    final res = await guardApi(() => _dio.post<Map<String, dynamic>>(
+          path,
+          data: body,
+          options: Options(connectTimeout: _waking, receiveTimeout: _waking),
+        ));
+    return res.data!['message'] as String;
+  }
+
+  static bool _hasFieldErrors(ApiException e) {
+    final details = e.details;
+    return details is Map && details['fieldErrors'] is Map;
   }
 
   Future<AppUser> _authenticate(String path, Map<String, String> body, {String? conflictMessage}) async {
@@ -106,6 +169,35 @@ class MockAuthRepository implements AuthRepository {
 
   @override
   Future<AppUser> me() async => _seededUser;
+
+  /// What a test sets to make [requestPasswordReset] throw or hang. Unset, it
+  /// answers the server's copy.
+  Future<String> Function()? requestResult;
+
+  /// The same for [resetPassword].
+  Future<String> Function()? resetResult;
+
+  /// The emails [requestPasswordReset] received, in call order.
+  final forgotRequests = <String>[];
+
+  /// The (token, password) pairs [resetPassword] received, in call order.
+  final resetRequests = <(String, String)>[];
+
+  @override
+  Future<String> requestPasswordReset(String email) async {
+    forgotRequests.add(email);
+    final result = requestResult;
+    if (result != null) return result();
+    return "If an account uses that email, we've sent it a link to reset the password. The link works for 30 minutes.";
+  }
+
+  @override
+  Future<String> resetPassword(String token, String password) async {
+    resetRequests.add((token, password));
+    final result = resetResult;
+    if (result != null) return result();
+    return 'Your password has been changed. Log in with your new password.';
+  }
 }
 
 final authRepositoryProvider = Provider<AuthRepository>(

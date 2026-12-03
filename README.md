@@ -287,6 +287,13 @@ when you're done, because the steps change the demo data.
 | 22 | **Expired session**: restart the backend with a throwaway secret (below), then type in Search | Back on Log in with *Your session has expired. Please log in again.* | ☐ | ☐ | ☐ |
 | 23 | Restart the backend normally and log in again | Home | ☐ | ☐ | ☐ |
 | 24 | On a freshly seeded backend, log in as the demo user and open Bookings. On the *Group Room 201* card that reads *Missed. A no-show was recorded.*, tap **Dispute**, write a reason and **Send** | Toast *Dispute sent.*; the button is replaced by *Under review* and stays that way after you leave the tab and come back | ☐ | ☐ | ☐ |
+| 25 | **Reset link, logged out**: log out, tap **Forgot password?**, and **Send link** for the account from step 2. Open the emailed link in a new browser tab | *If an account uses that email, we've sent it a link to reset the password. The link works for 30 minutes.* with **Back to log in**. The link opens **Choose a new password** straight away, not the splash or Log in | ☐ | n/a | n/a |
+| 26 | **Reset link, logged in**: log in as that account in one window. In a private window, request a new link, and open it in a new tab of the logged-in window | The same page opens, not Home | ☐ | n/a | n/a |
+| 27 | **Cold start**: with that page open, close the browser, then open the same link again (from the email, or pasted into a new window) | It opens **Choose a new password**, not the splash, Log in or Home | ☐ | n/a | n/a |
+| 28 | On that page, tap **Change password** with *short* in both fields; then with two different 8+ character passwords | *Password must be at least 8 characters* under the first field; *The passwords don't match* under the second (both can show at once); no request is sent (browser dev tools, Network) | ☐ | n/a | n/a |
+| 29 | In the window reopened in step 27 (still logged in from step 26), choose a matching new password and tap **Change password** once, then tap **Log in** | *Your password has been changed. Log in with your new password.* and **Log in**. It opens Log in (not Home) with no *session expired* banner, and a reload keeps you on Log in: this device was signed out. The old password is refused and the new one works | ☐ | n/a | n/a |
+| 30 | Open the link from step 29 again. Then open the address with its token removed (`#/reset-password`) | *This reset link has expired or was already used. Ask for a new one.* with **Ask for a new link**, which opens **Reset your password**. No form is offered, and the page without a token reads the same | ☐ | n/a | n/a |
+| 31 | **Double tap**: request a new link and open it, then tap (or double-click) **Change password** twice quickly | One `POST /auth/reset-password` in the Network tab, the success message, and never *already used* over it | ☐ | n/a | n/a |
 
 **Steps 13 and 16 need two clients.** A held copy needs a second student
 to return a book you're queued for. And the picker greys out slots that are
@@ -297,6 +304,15 @@ while you're on the confirm screen. A second browser tab works for both.
 admin account. In step 13, if the other student gets *You already have this book
 borrowed.* (the seed history can already have lent them the title), use another
 title with one free copy.
+
+**Steps 25 to 31 are web only and need real email.** The backend must have email
+set up and `APP_URL` set to this web app's address, and the account needs a mailbox
+you can read (the demo accounts' placeholder addresses get no email), so create the
+account in step 2 with a real address. The link looks like
+`${APP_URL}/#/reset-password?token=…`. The server allows one link a minute per
+account, and a new link expires the older unused ones: wait 60 seconds between
+requests and always use the newest link. Windows and Android have nothing to check:
+the link opens the browser (see Known limitations).
 
 **Step 22** invalidates every issued token without touching any file. The
 backend loads `.env` with `dotenv`, which never overrides a variable that's
@@ -451,6 +467,10 @@ tool/capture_fixtures.dart     # refreshes test/fixtures from a live backend
   this version doesn't know still shows its title and text. The text is also
   emailed when the library has set up email (never to the demo accounts'
   placeholder addresses); there is no push notification and no "mark as read".
+- **A password reset finishes in the browser.** The emailed link opens the web app
+  (`${APP_URL}/#/reset-password?token=…`), so a student on the Android or Windows app
+  chooses the new password in the browser, then logs in to the installed app with it.
+  The installed apps do not open the link themselves.
 - **Search sends a request on every keystroke**, with no debounce.
 - **The app is student-only.** It receives the user's `role`, but librarian
   tools are planned as a separate web console.

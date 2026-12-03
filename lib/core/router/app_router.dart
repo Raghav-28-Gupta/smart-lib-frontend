@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/auth_controller.dart';
 import '../../features/auth/auth_screen.dart';
+import '../../features/auth/forgot_password_screen.dart';
+import '../../features/auth/reset_password_screen.dart';
 import '../../features/auth/splash_screen.dart';
 import '../../features/bookings/booking_flow_screen.dart';
 import '../../features/bookings/bookings_screen.dart';
@@ -35,6 +37,15 @@ GoRoute _tab(String path, Widget screen) => GoRoute(
       pageBuilder: (context, state) => NoTransitionPage<void>(key: state.pageKey, child: screen),
     );
 
+/// Pages reached with no session, or while it is still being checked, or in a
+/// browser that is logged in: someone who forgot their password has no session,
+/// and a link from an email opens wherever it is clicked. `redirect` leaves them
+/// alone when the router lands on one by `go` or a deep link. A PUSHED route is
+/// judged again by the location underneath it (on a refresh, and on the browser's
+/// Back), so `/reset-password` must always be reached by `go` or a link, never
+/// pushed.
+const kOpenRoutes = {'/forgot-password', '/reset-password'};
+
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _AuthRefresh(ref);
   return GoRouter(
@@ -45,6 +56,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final status = ref.read(authControllerProvider).status;
       final location = state.matchedLocation;
+      if (kOpenRoutes.contains(location)) return null;
       if (status == AuthStatus.unknown) return location == '/splash' ? null : '/splash';
       if (status == AuthStatus.unauthenticated) return location == '/login' ? null : '/login';
       return (location == '/login' || location == '/splash') ? '/home' : null;
@@ -52,6 +64,24 @@ final routerProvider = Provider<GoRouter>((ref) {
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
       GoRoute(path: '/login', builder: (context, state) => const AuthScreen()),
+      // The login screen passes the email it holds in `extra`; it never goes in the URL.
+      GoRoute(
+        path: '/forgot-password',
+        builder: (context, state) =>
+            ForgotPasswordScreen(initialEmail: state.extra is String ? state.extra as String : ''),
+      ),
+      // The emailed link: `${APP_URL}/#/reset-password?token=<raw>`. The token goes
+      // to the screen exactly as the address has it. Keyed on it: another link
+      // opened in the same tab keeps this route's page key (the query is not
+      // part of it), so without the key the screen would keep the old link's
+      // typed passwords, or its refused view.
+      GoRoute(
+        path: '/reset-password',
+        builder: (context, state) {
+          final token = state.uri.queryParameters['token'];
+          return ResetPasswordScreen(key: ValueKey(token), token: token);
+        },
+      ),
       ShellRoute(
         builder: (context, state, child) => AppShell(location: state.matchedLocation, child: child),
         routes: [
